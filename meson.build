@@ -38,6 +38,7 @@ executable(
     'src/wm/main.c',
     'src/wm/view.c',
     'src/wm/input.c',
+    'src/wm/anim.c',
   ),
   include_directories : src_inc,
   link_with : syro_core_lib,

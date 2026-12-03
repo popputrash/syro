@@ -380,6 +380,7 @@ syro_view_begin_move(struct syro_wm *wm, struct syro_win *win)
 	if (wm == NULL || win == NULL || win->swc == NULL) {
 		return;
 	}
+	syro_anim_cancel(wm);
 	if (wm->drag_mode != SYRO_DRAG_NONE) {
 		end_active_drag(wm);
 	}
@@ -404,6 +405,7 @@ syro_view_begin_resize(struct syro_wm *wm, struct syro_win *win)
 	if (wm == NULL || win == NULL || win->swc == NULL) {
 		return;
 	}
+	syro_anim_cancel(wm);
 	if (wm->drag_mode != SYRO_DRAG_NONE) {
 		end_active_drag(wm);
 	}
@@ -494,5 +496,64 @@ syro_view_cleanup_all(struct syro_wm *wm)
 	wm->drag_mode = SYRO_DRAG_NONE;
 	wm->drag_win = NULL;
 	wm->left_btn_forwarded = false;
+	wm->client_scroll_axes = 0;
 	syro_wm_model_destroy(&wm->model);
+}
+
+void
+syro_view_cycle_focus(struct syro_wm *wm, bool forward)
+{
+	struct syro_win_node *old_node;
+	struct syro_win_node *next;
+	struct syro_win *next_win;
+
+	if (wm == NULL) {
+		return;
+	}
+
+	if (wm->drag_mode != SYRO_DRAG_NONE) {
+		end_active_drag(wm);
+	}
+
+	syro_view_sync_all_sizes(wm);
+	old_node = wm->model.focused;
+	next = syro_wm_model_cycle(&wm->model, forward);
+	if (next == NULL || next->wm_handle == NULL) {
+		return;
+	}
+
+	next_win = next->wm_handle;
+	if (next_win->swc != NULL) {
+		for (size_t i = 0; i < wm->model.count; i++) {
+			swc_window_stack(next_win->swc, -1);
+		}
+		if (forward && wm->model.count >= 3 &&
+		    wm->model.tail != NULL &&
+		    wm->model.tail->wm_handle != NULL) {
+			struct syro_win *tail_win = wm->model.tail->wm_handle;
+			if (tail_win->swc != NULL) {
+				for (size_t i = 0; i < wm->model.count; i++) {
+					swc_window_stack(tail_win->swc, 1);
+				}
+			}
+		}
+		swc_window_focus(next_win->swc);
+	}
+
+	if (old_node != NULL && old_node->wm_handle != NULL &&
+	    old_node->wm_handle != next_win) {
+		syro_view_apply_decor(wm, old_node->wm_handle);
+	}
+	syro_view_apply_decor(wm, next_win);
+
+	if (!syro_wm_model_is_fully_on_screen(next, &wm->canvas)) {
+		struct syro_rect rect = syro_wm_model_outer_rect(next);
+		double tx = wm->canvas.cam_x;
+		double ty = wm->canvas.cam_y;
+
+		syro_canvas_center_on_rect(&wm->canvas, rect, &tx, &ty);
+		syro_anim_jump_to(wm, tx, ty);
+	} else {
+		syro_anim_cancel(wm);
+	}
 }

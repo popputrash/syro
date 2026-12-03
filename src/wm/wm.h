@@ -7,6 +7,7 @@
 #include <wayland-server.h>
 
 #include "core/canvas.h"
+#include "core/physics.h"
 #include "core/window_model.h"
 
 struct libinput_device;
@@ -24,6 +25,8 @@ struct libinput_device;
 #define SYRO_PAN_KEY_STEP       120.0
 #define SYRO_KEY_RESIZE_STEP    40
 #define SYRO_SCROLL_LATCH_MS    150u
+#define SYRO_ANIM_FRAME_MS      8
+#define SYRO_SCROLL_RELEASE_MS  90
 
 /** Active pointer-driven window manipulation mode. */
 enum syro_drag_mode {
@@ -53,12 +56,17 @@ struct syro_wm {
 	struct wl_list screens;
 	struct syro_screen *primary_screen;
 	struct syro_canvas canvas;
+	struct syro_physics physics;
 	struct syro_window_model model;
 	struct syro_scroll_latch scroll_latch;
 	enum syro_drag_mode drag_mode;
 	struct syro_win *drag_win;
 	bool left_btn_forwarded;
+	uint8_t client_scroll_axes;
 	bool shutting_down;
+	struct wl_event_source *anim_timer;
+	uint64_t anim_last_tick_ms;
+	bool anim_awaiting_release;
 	struct wl_event_source *sigint_src;
 	struct wl_event_source *sigterm_src;
 	struct wl_event_source *sigchld_src;
@@ -103,6 +111,27 @@ struct syro_win *syro_view_find_by_swc(struct syro_wm *wm,
 
 /** Free all remaining window wrappers and destroy the core window model. */
 void syro_view_cleanup_all(struct syro_wm *wm);
+
+/** Cycle focus forward/backward through windows and center if off-screen. */
+void syro_view_cycle_focus(struct syro_wm *wm, bool forward);
+
+/** Initialize physics simulation and disarmed on-demand animation timer. */
+bool syro_anim_init(struct syro_wm *wm);
+
+/** Cancel animations and destroy the on-demand animation timer. */
+void syro_anim_finalize(struct syro_wm *wm);
+
+/** Record a scroll pan impulse and arm fallback release detection. */
+void syro_anim_on_scroll(struct syro_wm *wm, double dx, double dy);
+
+/** Transition from finger scroll into inertial coasting on axis stop. */
+void syro_anim_on_scroll_stop(struct syro_wm *wm);
+
+/** Eased camera jump from current position to (target_x, target_y). */
+void syro_anim_jump_to(struct syro_wm *wm, double target_x, double target_y);
+
+/** Immediately cancel any running inertia or eased camera jump. */
+void syro_anim_cancel(struct syro_wm *wm);
 
 /** Configure laptop-friendly libinput defaults on newly discovered devices. */
 void syro_input_configure_device(struct libinput_device *device);

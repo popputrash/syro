@@ -130,14 +130,18 @@ pan_canvas_axis(struct syro_wm *wm, uint32_t axis, int32_t value120)
 {
 	double delta;
 
+	wm->client_scroll_axes = 0;
 	if (value120 == 0) {
+		syro_anim_on_scroll_stop(wm);
 		return;
 	}
 
 	delta = syro_axis_value120_to_pan(value120, SYRO_PAN_SCROLL_SCALE);
 	if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
+		syro_anim_on_scroll(wm, delta, 0.0);
 		pan_and_sync(wm, delta, 0.0);
 	} else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+		syro_anim_on_scroll(wm, 0.0, delta);
 		pan_and_sync(wm, 0.0, delta);
 	}
 }
@@ -193,8 +197,29 @@ handle_origin(void *data, uint32_t time, uint32_t value, uint32_t state)
 	(void)value;
 
 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-		syro_canvas_set_origin(&wm->canvas);
-		syro_view_sync_all(wm);
+		syro_anim_jump_to(wm, 0.0, 0.0);
+	}
+}
+
+static void
+handle_cycle_next(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_cycle_focus(data, true);
+	}
+}
+
+static void
+handle_cycle_prev(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_cycle_focus(data, false);
 	}
 }
 
@@ -205,6 +230,7 @@ handle_pan_left(void *data, uint32_t time, uint32_t value, uint32_t state)
 	(void)value;
 
 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_anim_cancel(data);
 		pan_and_sync(data, -SYRO_PAN_KEY_STEP, 0.0);
 	}
 }
@@ -216,6 +242,7 @@ handle_pan_right(void *data, uint32_t time, uint32_t value, uint32_t state)
 	(void)value;
 
 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_anim_cancel(data);
 		pan_and_sync(data, SYRO_PAN_KEY_STEP, 0.0);
 	}
 }
@@ -227,6 +254,7 @@ handle_pan_up(void *data, uint32_t time, uint32_t value, uint32_t state)
 	(void)value;
 
 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_anim_cancel(data);
 		pan_and_sync(data, 0.0, -SYRO_PAN_KEY_STEP);
 	}
 }
@@ -238,6 +266,7 @@ handle_pan_down(void *data, uint32_t time, uint32_t value, uint32_t state)
 	(void)value;
 
 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_anim_cancel(data);
 		pan_and_sync(data, 0.0, SYRO_PAN_KEY_STEP);
 	}
 }
@@ -320,6 +349,9 @@ handle_btn_left_unmodified(void *data, uint32_t time, uint32_t button,
 	}
 
 	win = pick_window_at(wm, px, py, &hit);
+	if (win != NULL) {
+		syro_anim_cancel(wm);
+	}
 	if (win != NULL && hit.part == SYRO_HIT_TITLEBAR) {
 		syro_view_focus_and_raise(wm, win);
 		syro_view_begin_move(wm, win);
@@ -410,6 +442,8 @@ handle_unmodified_axis(void *data, uint32_t time, uint32_t axis,
 	int32_t px = 0;
 	int32_t py = 0;
 	bool over_window = false;
+	bool latch_pan;
+	uint8_t axis_bit = (axis < 8) ? (uint8_t)(1u << axis) : 0;
 
 	if (get_cursor_px(&px, &py)) {
 		syro_view_sync_all_sizes(wm);
@@ -419,10 +453,25 @@ handle_unmodified_axis(void *data, uint32_t time, uint32_t axis,
 		                       .part != SYRO_HIT_NONE);
 	}
 
-	if (syro_scroll_latch_should_pan(&wm->scroll_latch, over_window, time,
-	                                 value120)) {
+	latch_pan = syro_scroll_latch_should_pan(&wm->scroll_latch, over_window,
+	                                         time, value120);
+
+	if (value120 == 0) {
+		if (latch_pan || wm->anim_awaiting_release) {
+			wm->client_scroll_axes &= (uint8_t)~axis_bit;
+			syro_anim_on_scroll_stop(wm);
+		} else if ((wm->client_scroll_axes & axis_bit) != 0) {
+			wm->client_scroll_axes &= (uint8_t)~axis_bit;
+			swc_pointer_send_axis(time, axis, 0);
+		}
+		return;
+	}
+
+	if (latch_pan) {
 		pan_canvas_axis(wm, axis, value120);
 	} else {
+		syro_anim_cancel(wm);
+		wm->client_scroll_axes |= axis_bit;
 		swc_pointer_send_axis(time, axis, value120);
 	}
 }
@@ -481,6 +530,10 @@ syro_input_register_bindings(struct syro_wm *wm)
 		 handle_quit, "Logo+Shift+e"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_0, handle_origin,
 		 "Logo+0"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_Tab, handle_cycle_next,
+		 "Logo+Tab"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_Tab,
+		 handle_cycle_prev, "Logo+Shift+Tab"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_CTRL, XKB_KEY_Left,
 		 handle_pan_left, "Logo+Ctrl+Left"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_CTRL, XKB_KEY_h,
@@ -528,6 +581,8 @@ syro_input_register_bindings(struct syro_wm *wm)
 	if (wm == NULL) {
 		return false;
 	}
+
+	wm->client_scroll_axes = 0;
 
 	for (size_t i = 0; i < sizeof(bindings) / sizeof(bindings[0]); i++) {
 		if (swc_add_binding(bindings[i].type, bindings[i].modifiers,

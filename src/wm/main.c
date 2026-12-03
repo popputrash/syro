@@ -16,7 +16,7 @@ print_usage(const char *prog)
 {
 	printf("Usage: %s [options]\n"
 	       "\n"
-	       "Minimal infinite-canvas Wayland window manager (Milestone 1).\n"
+	       "Minimal infinite-canvas Wayland window manager (Milestone 2).\n"
 	       "Must be launched on a TTY via swc-launch.\n"
 	       "\n"
 	       "Options:\n"
@@ -27,7 +27,8 @@ print_usage(const char *prog)
 	       "  Logo + Return             Spawn terminal\n"
 	       "  Logo + q                  Close focused window\n"
 	       "  Logo + Shift + e          Quit compositor\n"
-	       "  Logo + 0                  Jump to canvas origin (0, 0)\n"
+	       "  Logo + Tab / Shift + Tab  Cycle windows (eased jump if off-screen)\n"
+	       "  Logo + 0                  Eased jump to canvas origin (0, 0)\n"
 	       "  Logo + Ctrl + Arrows/HJKL Pan canvas\n"
 	       "  Logo + Alt + Arrows       Resize focused window\n"
 	       "  Logo + 2-finger scroll    Pan canvas anywhere\n"
@@ -268,6 +269,10 @@ main(int argc, char *argv[])
 		goto out;
 	}
 
+	if (!syro_anim_init(&wm)) {
+		goto out;
+	}
+
 	if (!swc_initialize(wm.display, wm.event_loop, &swc_manager)) {
 		fprintf(stderr,
 		        "syro: swc_initialize failed (launch via swc-launch)\n");
@@ -296,6 +301,7 @@ main(int argc, char *argv[])
 
 out:
 	wm.shutting_down = true;
+	syro_anim_finalize(&wm);
 	if (wm.sigint_src != NULL) {
 		wl_event_source_remove(wm.sigint_src);
 	}
