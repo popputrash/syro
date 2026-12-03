@@ -13,6 +13,11 @@ project(
 cc = meson.get_compiler('c')
 m_dep = cc.find_library('m', required : false)
 
+swc_dep = dependency('swc')
+wayland_server_dep = dependency('wayland-server')
+libinput_dep = dependency('libinput')
+xkbcommon_dep = dependency('xkbcommon')
+
 src_inc = include_directories('src')
 
 syro_core_lib = static_library(
@@ -24,6 +29,20 @@ syro_core_lib = static_library(
   ),
   include_directories : src_inc,
   dependencies : [m_dep],
+)
+
+executable(
+  'syro',
+  files(
+    'src/wm/main.c',
+    'src/wm/view.c',
+    'src/wm/input.c',
+  ),
+  include_directories : src_inc,
+  link_with : syro_core_lib,
+  dependencies : [swc_dep, wayland_server_dep, libinput_dep, xkbcommon_dep, m_dep],
+  c_args : ['-D_POSIX_C_SOURCE=200809L'],
+  install : true,
 )
 
 test_exe = executable(
