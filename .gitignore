@@ -1,0 +1,11 @@
+/build/
+/build-asan/
+/build-muon/
+*.o
+*.a
+*.so
+*.swp
+*.swo
+*~
+.DS_Store
+*.log
