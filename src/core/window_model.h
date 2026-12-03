@@ -103,4 +103,16 @@ bool syro_wm_model_is_on_screen(const struct syro_win_node *node,
 bool syro_wm_model_title_fits_viewport(const struct syro_win_node *node,
                                        const struct syro_canvas *canvas);
 
+/** Rotate window list for Mod+Tab (forward=true) / Mod+Shift+Tab (forward=false)
+ *  and return the newly focused head node (or NULL if empty). */
+struct syro_win_node *syro_wm_model_cycle(struct syro_window_model *model,
+                                          bool forward);
+
+/** Return node's outer decorated bounding rect in world space. */
+struct syro_rect syro_wm_model_outer_rect(const struct syro_win_node *node);
+
+/** Return true if node's entire outer decorated rect fits within the viewport. */
+bool syro_wm_model_is_fully_on_screen(const struct syro_win_node *node,
+                                      const struct syro_canvas *canvas);
+
 #endif

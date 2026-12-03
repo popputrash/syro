@@ -25,6 +25,7 @@ syro_core_lib = static_library(
   files(
     'src/core/core.c',
     'src/core/canvas.c',
+    'src/core/physics.c',
     'src/core/window_model.c',
   ),
   include_directories : src_inc,
@@ -50,6 +51,7 @@ test_exe = executable(
   files(
     'tests/test_main.c',
     'tests/test_canvas.c',
+    'tests/test_physics.c',
     'tests/test_window_model.c',
   ),
   include_directories : src_inc,

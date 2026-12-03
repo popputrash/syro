@@ -519,6 +519,70 @@ test_wm_title_fits_viewport(void)
 	return 0;
 }
 
+static int
+test_wm_cycle_and_visibility(void)
+{
+	struct syro_canvas c;
+	struct syro_window_model m;
+	struct syro_decor_extents d = {24, 2, 2, 2};
+	int h1 = 1, h2 = 2, h3 = 3;
+	struct syro_win_node *n1;
+	struct syro_win_node *n2;
+	struct syro_win_node *n3;
+	struct syro_rect r;
+
+	syro_canvas_init(&c, 1920, 1080);
+	syro_wm_model_init(&m, 32);
+
+	/* Empty cycle */
+	ASSERT(syro_wm_model_cycle(&m, true) == NULL);
+
+	/* Single node cycle */
+	n1 = syro_wm_model_add(&m, &h1, 100.0, 100.0, 400, 300, d);
+	ASSERT(syro_wm_model_cycle(&m, true) == n1);
+	ASSERT(m.focused == n1 && m.head == n1 && m.tail == n1);
+
+	/* 3-node forward & backward cycle: initially [n3, n2, n1] */
+	n2 = syro_wm_model_add(&m, &h2, 2000.0, 100.0, 400, 300, d);
+	n3 = syro_wm_model_add(&m, &h3, -500.0, -500.0, 400, 300, d);
+	ASSERT(m.head == n3 && m.tail == n1);
+
+	ASSERT(syro_wm_model_cycle(&m, true) == n2);
+	ASSERT(m.head == n2 && m.tail == n3 && m.focused == n2);
+	ASSERT(n2->prev == NULL && n2->next == n1);
+	ASSERT(n1->prev == n2 && n1->next == n3);
+	ASSERT(n3->prev == n1 && n3->next == NULL);
+
+	ASSERT(syro_wm_model_cycle(&m, true) == n1);
+	ASSERT(m.head == n1 && m.tail == n2 && m.focused == n1);
+
+	ASSERT(syro_wm_model_cycle(&m, false) == n2);
+	ASSERT(m.head == n2 && m.tail == n3 && m.focused == n2);
+
+	/* Outer rect and fully-on-screen check */
+	r = syro_wm_model_outer_rect(n1);
+	ASSERT_NEAR(r.x, 98.0, 1e-9);
+	ASSERT_NEAR(r.y, 76.0, 1e-9);
+	ASSERT_NEAR(r.width, 404.0, 1e-9);
+	ASSERT_NEAR(r.height, 326.0, 1e-9);
+
+	ASSERT(syro_wm_model_is_fully_on_screen(n1, &c));
+	ASSERT(!syro_wm_model_is_fully_on_screen(n2, &c));
+	ASSERT(!syro_wm_model_is_fully_on_screen(n3, &c));
+
+	/* Partially off-screen right edge */
+	n1->wx = 1520.0; /* ox1 = 1922 > 1920 */
+	ASSERT(!syro_wm_model_is_fully_on_screen(n1, &c));
+	n1->wx = 1518.0; /* ox1 = 1920 */
+	ASSERT(syro_wm_model_is_fully_on_screen(n1, &c));
+
+	ASSERT(!syro_wm_model_is_fully_on_screen(NULL, &c));
+	ASSERT(!syro_wm_model_is_fully_on_screen(n1, NULL));
+
+	syro_wm_model_destroy(&m);
+	return 0;
+}
+
 void
 run_window_model_tests(int *tests_run, int *tests_failed)
 {
@@ -536,5 +600,7 @@ run_window_model_tests(int *tests_run, int *tests_failed)
 	run_wm_test("wm_is_on_screen", test_wm_is_on_screen, tests_run,
 	            tests_failed);
 	run_wm_test("wm_title_fits_viewport", test_wm_title_fits_viewport,
+	            tests_run, tests_failed);
+	run_wm_test("wm_cycle_and_visibility", test_wm_cycle_and_visibility,
 	            tests_run, tests_failed);
 }

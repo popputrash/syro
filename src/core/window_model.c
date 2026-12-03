@@ -409,3 +409,96 @@ syro_wm_model_title_fits_viewport(const struct syro_win_node *node,
 	return x0 >= pad && x1 <= (int64_t)canvas->view_w - pad &&
 	       y0 >= pad && y1 <= (int64_t)canvas->view_h - pad;
 }
+
+struct syro_win_node *
+syro_wm_model_cycle(struct syro_window_model *model, bool forward)
+{
+	if (model == NULL || model->count == 0 || model->head == NULL) {
+		return NULL;
+	}
+
+	if (model->count == 1 || model->head == model->tail) {
+		model->focused = model->head;
+		return model->head;
+	}
+
+	if (forward) {
+		struct syro_win_node *old_head = model->head;
+
+		model->head = old_head->next;
+		model->head->prev = NULL;
+
+		old_head->prev = model->tail;
+		old_head->next = NULL;
+		model->tail->next = old_head;
+		model->tail = old_head;
+	} else {
+		struct syro_win_node *old_tail = model->tail;
+
+		model->tail = old_tail->prev;
+		model->tail->next = NULL;
+
+		old_tail->next = model->head;
+		old_tail->prev = NULL;
+		model->head->prev = old_tail;
+		model->head = old_tail;
+	}
+
+	model->focused = model->head;
+	return model->head;
+}
+
+struct syro_rect
+syro_wm_model_outer_rect(const struct syro_win_node *node)
+{
+	uint32_t w;
+	uint32_t h;
+	struct syro_rect r = {0.0, 0.0, 0.0, 0.0};
+
+	if (node == NULL) {
+		return r;
+	}
+
+	w = node->width > 0 ? node->width : SYRO_DEFAULT_SPAWN_W;
+	h = node->height > 0 ? node->height : SYRO_DEFAULT_SPAWN_H;
+
+	r.x = node->wx - (double)node->decor.left;
+	r.y = node->wy - (double)node->decor.top;
+	r.width = (double)w + (double)node->decor.left +
+	          (double)node->decor.right;
+	r.height = (double)h + (double)node->decor.top +
+	           (double)node->decor.bottom;
+	return r;
+}
+
+bool
+syro_wm_model_is_fully_on_screen(const struct syro_win_node *node,
+                                  const struct syro_canvas *canvas)
+{
+	int32_t win_sx = 0;
+	int32_t win_sy = 0;
+	uint32_t est_w;
+	uint32_t est_h;
+	int64_t ox0;
+	int64_t oy0;
+	int64_t ox1;
+	int64_t oy1;
+
+	if (node == NULL || canvas == NULL || canvas->view_w == 0 ||
+	    canvas->view_h == 0) {
+		return false;
+	}
+
+	syro_canvas_world_to_screen(canvas, node->wx, node->wy, &win_sx,
+	                            &win_sy);
+	est_w = node->width > 0 ? node->width : SYRO_DEFAULT_SPAWN_W;
+	est_h = node->height > 0 ? node->height : SYRO_DEFAULT_SPAWN_H;
+
+	ox0 = (int64_t)win_sx - (int64_t)node->decor.left;
+	oy0 = (int64_t)win_sy - (int64_t)node->decor.top;
+	ox1 = (int64_t)win_sx + (int64_t)est_w + (int64_t)node->decor.right;
+	oy1 = (int64_t)win_sy + (int64_t)est_h + (int64_t)node->decor.bottom;
+
+	return ox0 >= 0 && oy0 >= 0 && ox1 <= (int64_t)canvas->view_w &&
+	       oy1 <= (int64_t)canvas->view_h;
+}
