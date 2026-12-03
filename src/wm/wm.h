@@ -12,12 +12,12 @@
 struct libinput_device;
 
 #define SYRO_DECOR_BORDER       2u
-#define SYRO_DECOR_TITLEBAR     22u
+#define SYRO_DECOR_TITLEBAR     24u
 #define SYRO_DECOR_ACTIVE_BG    0xff4a6fa5u
 #define SYRO_DECOR_INACTIVE_BG  0xff2b303bu
 #define SYRO_DECOR_ACTIVE_FG    0xffffffffu
 #define SYRO_DECOR_INACTIVE_FG  0xffa7b0beu
-#define SYRO_DECOR_FONT         "sans-serif:size=9"
+#define SYRO_DECOR_FONT         "Cozette,sans-serif:pixelsize=14:style=Bold"
 
 #define SYRO_CASCADE_STEP       36u
 #define SYRO_PAN_SCROLL_SCALE   1.5
