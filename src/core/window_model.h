@@ -99,4 +99,8 @@ bool syro_wm_model_is_on_screen(const struct syro_win_node *node,
                                 const struct syro_canvas *canvas,
                                 int32_t margin);
 
+/** Return true if node's titlebar text region fits safely inside the viewport. */
+bool syro_wm_model_title_fits_viewport(const struct syro_win_node *node,
+                                       const struct syro_canvas *canvas);
+
 #endif

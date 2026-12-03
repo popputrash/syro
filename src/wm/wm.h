@@ -43,6 +43,7 @@ struct syro_win {
 	struct syro_wm *wm;
 	struct swc_window *swc;
 	struct syro_win_node *node;
+	bool title_text_enabled;
 };
 
 /** Central compositor state for the Wayland/neuswc platform layer. */

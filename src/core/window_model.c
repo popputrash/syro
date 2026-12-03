@@ -378,3 +378,34 @@ syro_wm_model_is_on_screen(const struct syro_win_node *node,
 
 	return ox1 > sx_min && ox0 < sx_max && oy1 > sy_min && oy0 < sy_max;
 }
+
+bool
+syro_wm_model_title_fits_viewport(const struct syro_win_node *node,
+                                  const struct syro_canvas *canvas)
+{
+	const int64_t pad = 4;
+	int32_t win_sx = 0;
+	int32_t win_sy = 0;
+	uint32_t est_w;
+	int64_t x0;
+	int64_t x1;
+	int64_t y0;
+	int64_t y1;
+
+	if (node == NULL || canvas == NULL || node->decor.top == 0 ||
+	    canvas->view_w == 0 || canvas->view_h == 0) {
+		return false;
+	}
+
+	syro_canvas_world_to_screen(canvas, node->wx, node->wy, &win_sx,
+	                            &win_sy);
+	est_w = node->width > 0 ? node->width : SYRO_DEFAULT_SPAWN_W;
+
+	x0 = (int64_t)win_sx - (int64_t)node->decor.left;
+	x1 = (int64_t)win_sx + (int64_t)est_w + (int64_t)node->decor.right;
+	y0 = (int64_t)win_sy - (int64_t)node->decor.top;
+	y1 = (int64_t)win_sy;
+
+	return x0 >= pad && x1 <= (int64_t)canvas->view_w - pad &&
+	       y0 >= pad && y1 <= (int64_t)canvas->view_h - pad;
+}

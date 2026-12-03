@@ -6,6 +6,28 @@
 #define SYRO_MIN_WIN_W 160
 #define SYRO_MIN_WIN_H 100
 
+static bool
+should_enable_title_text(const struct syro_wm *wm, const struct syro_win *win)
+{
+	if (wm == NULL || win == NULL || win->node == NULL) {
+		return false;
+	}
+	if (wm->drag_mode != SYRO_DRAG_NONE && wm->drag_win == win) {
+		return false;
+	}
+	return syro_wm_model_title_fits_viewport(win->node, &wm->canvas);
+}
+
+static void
+sync_decor_title_visibility(struct syro_wm *wm, struct syro_win *win)
+{
+	bool show_title = should_enable_title_text(wm, win);
+
+	if (show_title != win->title_text_enabled) {
+		syro_view_apply_decor(wm, win);
+	}
+}
+
 static void
 end_active_drag(struct syro_wm *wm)
 {
@@ -34,6 +56,9 @@ end_active_drag(struct syro_wm *wm)
 
 	wm->drag_mode = SYRO_DRAG_NONE;
 	wm->drag_win = NULL;
+	if (win != NULL) {
+		sync_decor_title_visibility(wm, win);
+	}
 }
 
 static void
@@ -117,6 +142,7 @@ window_parent_changed(void *data)
 	win->node->wy = wy;
 	syro_canvas_world_to_screen(&wm->canvas, wx, wy, &sx, &sy);
 	swc_window_set_position(win->swc, sx, sy);
+	sync_decor_title_visibility(wm, win);
 }
 
 static void
@@ -215,6 +241,7 @@ void
 syro_view_apply_decor(struct syro_wm *wm, struct syro_win *win)
 {
 	bool active;
+	bool show_title;
 	const char *title = "syro";
 	struct swc_decor decor;
 
@@ -224,6 +251,9 @@ syro_view_apply_decor(struct syro_wm *wm, struct syro_win *win)
 	}
 
 	active = (wm->model.focused == win->node);
+	show_title = should_enable_title_text(wm, win);
+	win->title_text_enabled = show_title;
+
 	if (win->swc->title != NULL && win->swc->title[0] != '\0') {
 		title = win->swc->title;
 	} else if (win->swc->app_id != NULL && win->swc->app_id[0] != '\0') {
@@ -238,10 +268,10 @@ syro_view_apply_decor(struct syro_wm *wm, struct syro_win *win)
 		.left = win->node->decor.left,
 		.parts = NULL,
 		.title = {
-			.enabled = true,
+			.enabled = show_title,
 			.edge = SWC_DECOR_EDGE_TOP,
 			.align = SWC_DECOR_ALIGN_START,
-			.string = title,
+			.string = show_title ? title : NULL,
 			.color = active ? SYRO_DECOR_ACTIVE_FG
 			                : SYRO_DECOR_INACTIVE_FG,
 			.padding = 8,
@@ -299,6 +329,7 @@ syro_view_sync_all(struct syro_wm *wm)
 	for (struct syro_win_node *node = wm->model.head; node != NULL;
 	     node = node->next) {
 		struct syro_win *win = node->wm_handle;
+		struct swc_rectangle geom = {0, 0, 0, 0};
 		int32_t sx = 0;
 		int32_t sy = 0;
 
@@ -308,9 +339,15 @@ syro_view_sync_all(struct syro_wm *wm)
 		if (wm->drag_mode != SYRO_DRAG_NONE && wm->drag_win == win) {
 			continue;
 		}
+		if (swc_window_get_geometry(win->swc, &geom) &&
+		    geom.width > 0 && geom.height > 0) {
+			node->width = geom.width;
+			node->height = geom.height;
+		}
 		syro_canvas_world_to_screen(&wm->canvas, node->wx, node->wy,
 		                            &sx, &sy);
 		swc_window_set_position(win->swc, sx, sy);
+		sync_decor_title_visibility(wm, win);
 	}
 }
 
@@ -348,6 +385,7 @@ syro_view_begin_move(struct syro_wm *wm, struct syro_win *win)
 	}
 	wm->drag_mode = SYRO_DRAG_MOVE;
 	wm->drag_win = win;
+	sync_decor_title_visibility(wm, win);
 	swc_window_begin_move(win->swc);
 }
 
@@ -371,6 +409,7 @@ syro_view_begin_resize(struct syro_wm *wm, struct syro_win *win)
 	}
 	wm->drag_mode = SYRO_DRAG_RESIZE;
 	wm->drag_win = win;
+	sync_decor_title_visibility(wm, win);
 	swc_window_begin_resize(win->swc, SWC_WINDOW_EDGE_AUTO);
 }
 
@@ -420,6 +459,7 @@ syro_view_resize_focused_by(struct syro_wm *wm, int32_t dw, int32_t dh)
 	swc_window_set_size(win->swc, (uint32_t)nw, (uint32_t)nh);
 	node->width = (uint32_t)nw;
 	node->height = (uint32_t)nh;
+	sync_decor_title_visibility(wm, win);
 }
 
 struct syro_win *

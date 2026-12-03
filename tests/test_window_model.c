@@ -441,6 +441,84 @@ test_wm_is_on_screen(void)
 	return 0;
 }
 
+static int
+test_wm_title_fits_viewport(void)
+{
+	struct syro_canvas c;
+	struct syro_window_model m;
+	struct syro_decor_extents d = {22, 2, 2, 2};
+	struct syro_decor_extents no_title_d = {0, 2, 2, 2};
+	struct syro_win_node *node;
+	int h = 1;
+
+	syro_canvas_init(&c, 1920, 1080);
+	syro_wm_model_init(&m, 32);
+
+	/* Centered inside viewport: [558, 1362] x [178, 200] */
+	node = syro_wm_model_add(&m, &h, 560.0, 200.0, 800, 600, d);
+	ASSERT(node != NULL);
+	ASSERT(syro_wm_model_title_fits_viewport(node, &c));
+
+	/* Straddling left edge (x0 < 4 and negative x0) */
+	node->wx = 5.0; /* x0 = 3 < 4 */
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	node->wx = -10.0; /* x0 = -12 */
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	node->wx = 6.0; /* x0 = 4 */
+	ASSERT(syro_wm_model_title_fits_viewport(node, &c));
+
+	/* Straddling right edge (x1 > 1920 - 4) */
+	node->wx = 1115.0; /* x1 = 1917 > 1916 */
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	node->wx = 1114.0; /* x1 = 1916 */
+	ASSERT(syro_wm_model_title_fits_viewport(node, &c));
+
+	/* Straddling top edge (y0 < 4 and negative y0) */
+	node->wx = 560.0;
+	node->wy = 25.0; /* y0 = 3 < 4 */
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	node->wy = 10.0; /* y0 = -12 */
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	node->wy = 26.0; /* y0 = 4 */
+	ASSERT(syro_wm_model_title_fits_viewport(node, &c));
+
+	/* Straddling bottom edge (y1 > 1080 - 4) */
+	node->wy = 1077.0; /* y1 = 1077 > 1076 */
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	node->wy = 1076.0; /* y1 = 1076 */
+	ASSERT(syro_wm_model_title_fits_viewport(node, &c));
+
+	/* Far off-screen in +/- X and +/- Y, then pan back inside */
+	node->wy = 200.0;
+	syro_canvas_pan(&c, 50000.0, 0.0);
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	syro_canvas_pan(&c, -100000.0, 0.0);
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	syro_canvas_set_origin(&c);
+	syro_canvas_pan(&c, 0.0, 50000.0);
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	syro_canvas_pan(&c, 0.0, -100000.0);
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	syro_canvas_set_origin(&c);
+	ASSERT(syro_wm_model_title_fits_viewport(node, &c));
+
+	/* decor.top == 0 */
+	node->decor = no_title_d;
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	node->decor = d;
+
+	/* Zero viewport and NULL guards */
+	ASSERT(!syro_wm_model_title_fits_viewport(NULL, &c));
+	ASSERT(!syro_wm_model_title_fits_viewport(node, NULL));
+	syro_canvas_set_viewport(&c, 0, 1080);
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+	syro_canvas_set_viewport(&c, 1920, 0);
+	ASSERT(!syro_wm_model_title_fits_viewport(node, &c));
+
+	syro_wm_model_destroy(&m);
+	return 0;
+}
+
 void
 run_window_model_tests(int *tests_run, int *tests_failed)
 {
@@ -457,4 +535,6 @@ run_window_model_tests(int *tests_run, int *tests_failed)
 	run_wm_test("wm_hit_test", test_wm_hit_test, tests_run, tests_failed);
 	run_wm_test("wm_is_on_screen", test_wm_is_on_screen, tests_run,
 	            tests_failed);
+	run_wm_test("wm_title_fits_viewport", test_wm_title_fits_viewport,
+	            tests_run, tests_failed);
 }
