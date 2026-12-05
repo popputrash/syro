@@ -193,6 +193,39 @@ ensure_wld_surface(struct syro_bg_app *app, uint32_t width, uint32_t height)
 }
 
 static void
+draw_clipped_rect(struct wld_renderer *renderer, uint32_t color, int32_t x,
+                  int32_t y, int32_t w, int32_t h, uint32_t max_w,
+                  uint32_t max_h)
+{
+	int32_t x1 = x;
+	int32_t y1 = y;
+	int32_t x2 = x + w;
+	int32_t y2 = y + h;
+
+	if (w <= 0 || h <= 0 || max_w == 0 || max_h == 0) {
+		return;
+	}
+	if (x1 < 0) {
+		x1 = 0;
+	}
+	if (y1 < 0) {
+		y1 = 0;
+	}
+	if (x2 > (int32_t)max_w) {
+		x2 = (int32_t)max_w;
+	}
+	if (y2 > (int32_t)max_h) {
+		y2 = (int32_t)max_h;
+	}
+	if (x2 <= x1 || y2 <= y1) {
+		return;
+	}
+
+	wld_fill_rectangle(renderer, color, x1, y1, (uint32_t)(x2 - x1),
+	                   (uint32_t)(y2 - y1));
+}
+
+static void
 render_frame(struct syro_bg_app *app)
 {
 	struct syro_canvas draw_canvas;
@@ -250,13 +283,16 @@ render_frame(struct syro_bg_app *app)
 					continue;
 				}
 				if (major) {
-					wld_fill_rectangle(app->wld_renderer,
-					                   app->major_color,
-					                   px - 1, py - 1, 3, 3);
+					draw_clipped_rect(
+						app->wld_renderer,
+						app->major_color, px - 1,
+						py - 1, 3, 3, app->width,
+						app->height);
 				} else {
-					wld_fill_rectangle(app->wld_renderer,
-					                   app->dot_color, px,
-					                   py, 2, 2);
+					draw_clipped_rect(
+						app->wld_renderer,
+						app->dot_color, px, py, 2, 2,
+						app->width, app->height);
 				}
 			}
 		}
@@ -265,23 +301,34 @@ render_frame(struct syro_bg_app *app)
 			int32_t ox = (int32_t)lround(layout.origin_screen_x);
 			int32_t oy = (int32_t)lround(layout.origin_screen_y);
 
-			wld_draw_line(app->wld_renderer, app->origin_color,
-			              ox - SYRO_BG_ORIGIN_ARM, oy,
-			              ox - 4, oy);
-			wld_draw_line(app->wld_renderer, app->origin_color,
-			              ox + 4, oy, ox + SYRO_BG_ORIGIN_ARM, oy);
-			wld_draw_line(app->wld_renderer, app->origin_color, ox,
-			              oy - SYRO_BG_ORIGIN_ARM, ox, oy - 4);
-			wld_draw_line(app->wld_renderer, app->origin_color, ox,
-			              oy + 4, ox, oy + SYRO_BG_ORIGIN_ARM);
-			wld_fill_rectangle(app->wld_renderer, app->origin_color,
-			                   ox - 2, oy - 2, 5, 1);
-			wld_fill_rectangle(app->wld_renderer, app->origin_color,
-			                   ox - 2, oy + 2, 5, 1);
-			wld_fill_rectangle(app->wld_renderer, app->origin_color,
-			                   ox - 2, oy - 1, 1, 3);
-			wld_fill_rectangle(app->wld_renderer, app->origin_color,
-			                   ox + 2, oy - 1, 1, 3);
+			/* Crosshair arms (clipped to surface bounds). */
+			draw_clipped_rect(app->wld_renderer, app->origin_color,
+			                  ox - SYRO_BG_ORIGIN_ARM, oy,
+			                  SYRO_BG_ORIGIN_ARM - 3, 1, app->width,
+			                  app->height);
+			draw_clipped_rect(app->wld_renderer, app->origin_color,
+			                  ox + 4, oy, SYRO_BG_ORIGIN_ARM - 3, 1,
+			                  app->width, app->height);
+			draw_clipped_rect(app->wld_renderer, app->origin_color,
+			                  ox, oy - SYRO_BG_ORIGIN_ARM, 1,
+			                  SYRO_BG_ORIGIN_ARM - 3, app->width,
+			                  app->height);
+			draw_clipped_rect(app->wld_renderer, app->origin_color,
+			                  ox, oy + 4, 1, SYRO_BG_ORIGIN_ARM - 3,
+			                  app->width, app->height);
+			/* 5x5 hollow origin square. */
+			draw_clipped_rect(app->wld_renderer, app->origin_color,
+			                  ox - 2, oy - 2, 5, 1, app->width,
+			                  app->height);
+			draw_clipped_rect(app->wld_renderer, app->origin_color,
+			                  ox - 2, oy + 2, 5, 1, app->width,
+			                  app->height);
+			draw_clipped_rect(app->wld_renderer, app->origin_color,
+			                  ox - 2, oy - 1, 1, 3, app->width,
+			                  app->height);
+			draw_clipped_rect(app->wld_renderer, app->origin_color,
+			                  ox + 2, oy - 1, 1, 3, app->width,
+			                  app->height);
 		}
 	}
 
