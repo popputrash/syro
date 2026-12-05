@@ -187,6 +187,26 @@ test_grid_major_indices_and_validation(void)
 	ASSERT(syro_grid_compute(&canvas, NULL, &layout));
 	ASSERT(layout.count_x > 0 && layout.count_y > 0);
 
+	/* Anchoring origin at home viewport center places crosshair dead center. */
+	{
+		struct syro_grid_config cfg;
+
+		syro_canvas_init(&canvas, 1920, 1080);
+		syro_grid_config_default(&cfg);
+		cfg.origin_x = 960.0;
+		cfg.origin_y = 540.0;
+
+		ASSERT(syro_grid_compute(&canvas, &cfg, &layout));
+		ASSERT_NEAR(layout.origin_screen_x, 960.0, 1e-9);
+		ASSERT_NEAR(layout.origin_screen_y, 540.0, 1e-9);
+		ASSERT(layout.origin_visible);
+
+		syro_canvas_pan(&canvas, 100.0, -50.0);
+		ASSERT(syro_grid_compute(&canvas, &cfg, &layout));
+		ASSERT_NEAR(layout.origin_screen_x, 860.0, 1e-9);
+		ASSERT_NEAR(layout.origin_screen_y, 590.0, 1e-9);
+	}
+
 	return 0;
 }
 

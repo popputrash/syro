@@ -13,6 +13,8 @@ struct syro_grid_config {
 	double min_screen_spacing; /**< Minimum screen px between dots (default 20). */
 	uint32_t major_every;      /**< Major dot interval (0 = disabled, default 4). */
 	double origin_margin;      /**< Crosshair radius in px for visibility test. */
+	double origin_x;           /**< World X of grid/crosshair anchor (default 0). */
+	double origin_y;           /**< World Y of grid/crosshair anchor (default 0). */
 };
 
 /** Screen-space layout of visible grid dots and canvas origin crosshair. */

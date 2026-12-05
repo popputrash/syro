@@ -21,6 +21,8 @@ syro_grid_config_default(struct syro_grid_config *cfg)
 	cfg->min_screen_spacing = SYRO_GRID_DEFAULT_MIN_SCREEN;
 	cfg->major_every = SYRO_GRID_DEFAULT_MAJOR_EVERY;
 	cfg->origin_margin = SYRO_GRID_DEFAULT_ORIGIN_RAD;
+	cfg->origin_x = 0.0;
+	cfg->origin_y = 0.0;
 }
 
 static double
@@ -79,6 +81,8 @@ syro_grid_compute(const struct syro_canvas *canvas,
 	int64_t last_y;
 	double ox;
 	double oy;
+	double origin_x;
+	double origin_y;
 
 	if (canvas == NULL || out == NULL || canvas->view_w == 0 ||
 	    canvas->view_h == 0) {
@@ -104,6 +108,8 @@ syro_grid_compute(const struct syro_canvas *canvas,
 	origin_margin = (isfinite(c->origin_margin) && c->origin_margin >= 0.0)
 	                    ? c->origin_margin
 	                    : SYRO_GRID_DEFAULT_ORIGIN_RAD;
+	origin_x = isfinite(c->origin_x) ? c->origin_x : 0.0;
+	origin_y = isfinite(c->origin_y) ? c->origin_y : 0.0;
 
 	/* Double world step until rendered dot spacing stays legible. */
 	world_step = base_spacing;
@@ -122,19 +128,21 @@ syro_grid_compute(const struct syro_canvas *canvas,
 	world_min_y = eff_cam_y + half_h - half_h / zoom;
 	world_max_y = eff_cam_y + half_h + half_h / zoom;
 
-	first_x = (int64_t)ceil(world_min_x / world_step - 1e-9);
-	last_x = (int64_t)floor(world_max_x / world_step + 1e-9);
-	first_y = (int64_t)ceil(world_min_y / world_step - 1e-9);
-	last_y = (int64_t)floor(world_max_y / world_step + 1e-9);
+	first_x = (int64_t)ceil((world_min_x - origin_x) / world_step - 1e-9);
+	last_x = (int64_t)floor((world_max_x - origin_x) / world_step + 1e-9);
+	first_y = (int64_t)ceil((world_min_y - origin_y) / world_step - 1e-9);
+	last_y = (int64_t)floor((world_max_y - origin_y) / world_step + 1e-9);
 
 	out->world_step = world_step;
 	out->screen_step = screen_step;
 	out->first_index_x = first_x;
 	out->first_index_y = first_y;
-	out->first_screen_x = world_to_grid_screen((double)first_x * world_step,
-	                                           eff_cam_x, half_w, zoom);
-	out->first_screen_y = world_to_grid_screen((double)first_y * world_step,
-	                                           eff_cam_y, half_h, zoom);
+	out->first_screen_x = world_to_grid_screen(
+		origin_x + (double)first_x * world_step, eff_cam_x, half_w,
+		zoom);
+	out->first_screen_y = world_to_grid_screen(
+		origin_y + (double)first_y * world_step, eff_cam_y, half_h,
+		zoom);
 
 	if (last_x >= first_x) {
 		int64_t span_x = last_x - first_x + 1;
@@ -149,8 +157,8 @@ syro_grid_compute(const struct syro_canvas *canvas,
 		                   : (uint32_t)span_y;
 	}
 
-	ox = world_to_grid_screen(0.0, eff_cam_x, half_w, zoom);
-	oy = world_to_grid_screen(0.0, eff_cam_y, half_h, zoom);
+	ox = world_to_grid_screen(origin_x, eff_cam_x, half_w, zoom);
+	oy = world_to_grid_screen(origin_y, eff_cam_y, half_h, zoom);
 	out->origin_screen_x = ox;
 	out->origin_screen_y = oy;
 	out->origin_visible =

@@ -189,6 +189,9 @@ ensure_wld_surface(struct syro_bg_app *app, uint32_t width, uint32_t height)
 	app->width = width;
 	app->height = height;
 	syro_canvas_set_viewport(&app->canvas, width, height);
+	/* Anchor the home origin crosshair at the center of the cam=(0,0) screen. */
+	app->grid_cfg.origin_x = (double)width * 0.5;
+	app->grid_cfg.origin_y = (double)height * 0.5;
 	return true;
 }
 
