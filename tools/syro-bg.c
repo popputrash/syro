@@ -248,13 +248,12 @@ render_frame(struct syro_bg_app *app)
 	                   app->height);
 
 	/*
-	 * neuswc applies compositor zoom to LAYER_BACKGROUND surfaces directly,
-	 * so compute grid dots at zoom=1.0 to avoid double-scaling in overview.
+	 * neuswc keeps STACK_LAYER_BACKGROUND full-screen unscaled during zoom,
+	 * so syro_grid_compute() projects dots directly using live camera zoom.
 	 */
 	draw_canvas = app->canvas;
 	draw_canvas.view_w = app->width;
 	draw_canvas.view_h = app->height;
-	draw_canvas.zoom = 1.0;
 
 	if (syro_grid_compute(&draw_canvas, &app->grid_cfg, &layout)) {
 		for (uint32_t iy = 0; iy < layout.count_y; iy++) {
