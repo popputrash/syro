@@ -5,13 +5,18 @@
 #include <time.h>
 
 static double
-clamp_zoom_level(double zoom)
+clamp_zoom_level(const struct syro_wm *wm, double zoom)
 {
+	double min_z = (wm != NULL && isfinite(wm->cfg.min_zoom) &&
+	                wm->cfg.min_zoom >= 0.1)
+	                   ? wm->cfg.min_zoom
+	                   : 0.15;
+
 	if (!isfinite(zoom) || zoom <= 0.0) {
 		return 1.0;
 	}
-	if (zoom < SYRO_ZOOM_MIN) {
-		return SYRO_ZOOM_MIN;
+	if (zoom < min_z) {
+		return min_z;
 	}
 	if (zoom > SYRO_ZOOM_MAX) {
 		return SYRO_ZOOM_MAX;
@@ -20,6 +25,16 @@ clamp_zoom_level(double zoom)
 		return 1.0;
 	}
 	return zoom;
+}
+
+static int
+base_frame_ms(const struct syro_wm *wm)
+{
+	if (wm != NULL && wm->cfg.frame_interval_ms >= 4 &&
+	    wm->cfg.frame_interval_ms <= 60) {
+		return (int)wm->cfg.frame_interval_ms;
+	}
+	return 8;
 }
 
 static uint64_t
@@ -47,10 +62,12 @@ arm_timer(struct syro_wm *wm, int delay_ms)
 static int
 anim_frame_interval_ms(const struct syro_wm *wm)
 {
+	int base = base_frame_ms(wm);
+
 	if (wm != NULL && fabs(wm->canvas.zoom - 1.0) > 1e-4) {
-		return SYRO_ZOOM_FRAME_MS;
+		return base > SYRO_ZOOM_FRAME_MS ? base : SYRO_ZOOM_FRAME_MS;
 	}
-	return SYRO_ANIM_FRAME_MS;
+	return base;
 }
 
 static int
@@ -73,10 +90,11 @@ handle_anim_timer(void *data)
 
 	if (wm->anim_awaiting_release) {
 		wm->anim_awaiting_release = false;
-		if (syro_physics_release_scroll(&wm->physics,
+		if (wm->cfg.inertia &&
+		    syro_physics_release_scroll(&wm->physics,
 		                                (uint32_t)now_ms)) {
 			wm->anim_last_tick_ms = now_ms;
-			arm_timer(wm, SYRO_ANIM_FRAME_MS);
+			arm_timer(wm, anim_frame_interval_ms(wm));
 		} else {
 			arm_timer(wm, 0);
 		}
@@ -100,7 +118,7 @@ handle_anim_timer(void *data)
 	} else {
 		wm->canvas.cam_x = val_x;
 		wm->canvas.cam_y = val_y;
-		wm->canvas.zoom = clamp_zoom_level(val_z);
+		wm->canvas.zoom = clamp_zoom_level(wm, val_z);
 		swc_set_zoom((float)wm->canvas.zoom);
 	}
 	syro_view_sync_all(wm);
@@ -117,6 +135,7 @@ syro_anim_init(struct syro_wm *wm)
 	}
 
 	syro_physics_init(&wm->physics, NULL);
+	syro_anim_apply_config(wm);
 	wm->anim_awaiting_release = false;
 	wm->anim_last_tick_ms = monotonic_now_ms();
 	wm->anim_timer =
@@ -126,6 +145,20 @@ syro_anim_init(struct syro_wm *wm)
 		return false;
 	}
 	return true;
+}
+
+void
+syro_anim_apply_config(struct syro_wm *wm)
+{
+	if (wm == NULL) {
+		return;
+	}
+
+	wm->physics.cfg.friction = wm->cfg.friction;
+	wm->physics.cfg.jump_duration_ms = wm->cfg.jump_duration_ms;
+	if (!wm->cfg.inertia && wm->physics.mode == SYRO_PHYS_INERTIA) {
+		syro_anim_cancel(wm);
+	}
 }
 
 void
@@ -161,6 +194,10 @@ syro_anim_on_scroll(struct syro_wm *wm, double dx, double dy)
 	if (wm == NULL) {
 		return;
 	}
+	if (!wm->cfg.inertia) {
+		syro_anim_cancel(wm);
+		return;
+	}
 	now_ms = monotonic_now_ms();
 	syro_physics_push_scroll(&wm->physics, dx, dy, (uint32_t)now_ms);
 	wm->anim_awaiting_release = true;
@@ -176,10 +213,14 @@ syro_anim_on_scroll_stop(struct syro_wm *wm)
 		return;
 	}
 	wm->anim_awaiting_release = false;
+	if (!wm->cfg.inertia) {
+		arm_timer(wm, 0);
+		return;
+	}
 	now_ms = monotonic_now_ms();
 	if (syro_physics_release_scroll(&wm->physics, (uint32_t)now_ms)) {
 		wm->anim_last_tick_ms = now_ms;
-		arm_timer(wm, SYRO_ANIM_FRAME_MS);
+		arm_timer(wm, anim_frame_interval_ms(wm));
 	} else if (!syro_physics_is_active(&wm->physics)) {
 		arm_timer(wm, 0);
 	}
@@ -195,17 +236,22 @@ syro_anim_jump_camera(struct syro_wm *wm, double target_x, double target_y,
 	if (wm == NULL) {
 		return;
 	}
-	tz = clamp_zoom_level(target_zoom);
+	tz = clamp_zoom_level(wm, target_zoom);
 	wm->anim_awaiting_release = false;
-	if (syro_physics_start_camera_tween(&wm->physics, wm->canvas.cam_x,
+	if (wm->cfg.jump_duration_ms > 0 &&
+	    syro_physics_start_camera_tween(&wm->physics, wm->canvas.cam_x,
 	                                    wm->canvas.cam_y, wm->canvas.zoom,
 	                                    target_x, target_y, tz, 0.0)) {
+		int delay = (fabs(wm->canvas.zoom - 1.0) > 1e-4 ||
+		             fabs(tz - 1.0) > 1e-4)
+		                ? (base_frame_ms(wm) > SYRO_ZOOM_FRAME_MS
+		                       ? base_frame_ms(wm)
+		                       : SYRO_ZOOM_FRAME_MS)
+		                : base_frame_ms(wm);
+
 		now_ms = monotonic_now_ms();
 		wm->anim_last_tick_ms = now_ms;
-		arm_timer(wm, (fabs(wm->canvas.zoom - 1.0) > 1e-4 ||
-		               fabs(tz - 1.0) > 1e-4)
-		                  ? SYRO_ZOOM_FRAME_MS
-		                  : SYRO_ANIM_FRAME_MS);
+		arm_timer(wm, delay);
 	} else {
 		wm->canvas.cam_x = target_x;
 		wm->canvas.cam_y = target_y;

@@ -16,35 +16,89 @@ print_usage(const char *prog)
 {
 	printf("Usage: %s [options]\n"
 	       "\n"
-	       "Minimal infinite-canvas Wayland window manager (Milestone 4).\n"
+	       "Minimal infinite-canvas Wayland window manager (Milestone 5).\n"
 	       "Must be launched on a TTY via swc-launch.\n"
 	       "\n"
 	       "Options:\n"
+	       "  -c, --config <path>            Load config file (default: ~/.config/syro/syro.conf)\n"
 	       "  -h, --help                     Show this help and exit\n"
 	       "  -v, --version                  Show version and exit\n"
 	       "\n"
 	       "Default bindings:\n"
-	       "  Logo + Return                  Spawn terminal\n"
-	       "  Logo + q                       Close focused window\n"
-	       "  Logo + Shift + e               Quit compositor\n"
-	       "  Logo + Space / Logo + o        Toggle zoom-out overview (Esc cancels)\n"
-	       "  Logo + = / - / BackSpace       Zoom in / zoom out / reset zoom\n"
-	       "  Logo + Tab / Shift + Tab       Cycle windows (eased jump if off-screen)\n"
-	       "  Logo + Arrows/HJKL             2D directional focus (eased jump if off-screen)\n"
-	       "  Logo + 1..9 / Shift + 1..9     Jump to / save spatial bookmark\n"
-	       "  Logo + 0                       Eased jump to canvas origin (0, 0)\n"
-	       "  Logo + c / m / f               Center / toggle maximize / toggle fullscreen\n"
-	       "  Logo + Shift + Arrows/HJKL     Snap focused window to viewport half\n"
-	       "  Logo + Ctrl + Arrows/HJKL      Pan canvas\n"
-	       "  Logo + Alt + Arrows/HJKL       Resize focused window\n"
-	       "  Logo + Alt+Shift + Arrows/HJKL Move focused window (magnetic snap)\n"
-	       "  Logo + 2-finger scroll         Pan canvas anywhere\n"
+	       "  Mod + Return                   Spawn terminal\n"
+	       "  Mod + q                        Close focused window\n"
+	       "  Mod + Shift + r                Reload config (also SIGHUP / syroctl reload)\n"
+	       "  Mod + Shift + e                Quit compositor\n"
+	       "  Mod + Space / Mod + o          Toggle zoom-out overview (Esc cancels)\n"
+	       "  Mod + = / - / BackSpace        Zoom in / zoom out / reset zoom\n"
+	       "  Mod + Tab / Shift + Tab        Cycle windows (eased jump if off-screen)\n"
+	       "  Mod + Arrows/HJKL              2D directional focus (eased jump if off-screen)\n"
+	       "  Mod + 1..9 / Shift + 1..9      Jump to / save spatial bookmark\n"
+	       "  Mod + 0                        Eased jump to canvas origin (0, 0)\n"
+	       "  Mod + c / m / f                Center / toggle maximize / toggle fullscreen\n"
+	       "  Mod + Shift + Arrows/HJKL      Snap focused window to viewport half\n"
+	       "  Mod + Ctrl + Arrows/HJKL       Pan canvas\n"
+	       "  Mod + Alt + Arrows/HJKL        Resize focused window\n"
+	       "  Mod + Alt+Shift + Arrows/HJKL  Move focused window (magnetic snap)\n"
+	       "  Mod + 2-finger scroll          Pan canvas anywhere\n"
 	       "  2-finger scroll                Pan on empty canvas, scroll in windows\n"
 	       "  Left-click                     Focus, raise, or drag titlebar\n"
-	       "  Logo + Left-Drag               Move window (live magnetic snap)\n"
-	       "  Logo + Shift + Left-Drag       Resize window\n"
-	       "  Logo + Right-Drag              Resize window\n",
+	       "  Mod + Left-Drag                Move window (live magnetic snap)\n"
+	       "  Mod + Shift + Left-Drag        Resize window\n"
+	       "  Mod + Right-Drag               Resize window\n",
 	       prog);
+}
+
+static void
+log_config_warn(size_t line_num, const char *message, void *user_data)
+{
+	const char *path = user_data;
+
+	fprintf(stderr, "syro: %s:%zu: %s\n", path != NULL ? path : "syro.conf",
+	        line_num, message);
+}
+
+static bool
+load_config_into(struct syro_wm *w, struct syro_config *dst)
+{
+	if (w->config_path[0] == '\0') {
+		return false;
+	}
+	return syro_config_load_file(dst, w->config_path, log_config_warn,
+	                             w->config_path);
+}
+
+bool
+syro_wm_reload_config(struct syro_wm *w)
+{
+	struct syro_config next_cfg;
+	bool loaded;
+
+	if (w == NULL) {
+		return false;
+	}
+
+	syro_config_default(&next_cfg);
+	loaded = load_config_into(w, &next_cfg);
+	if (!loaded && w->config_path_explicit) {
+		fprintf(stderr,
+		        "syro: failed to reload %s (keeping active config)\n",
+		        w->config_path);
+		return false;
+	}
+
+	w->cfg = next_cfg;
+	w->scroll_latch.timeout_ms = w->cfg.scroll_latch_ms;
+	syro_anim_apply_config(w);
+	syro_view_apply_config(w);
+	syro_input_unregister_bindings(w);
+	if (!syro_input_register_bindings(w)) {
+		fprintf(stderr,
+		        "syro: warning: some bindings failed to register on reload\n");
+	}
+	fprintf(stderr, "syro: config reloaded (%s)\n",
+	        loaded ? w->config_path : "defaults");
+	return loaded;
 }
 
 static void
@@ -173,6 +227,12 @@ handle_new_window(struct swc_window *swc_win)
 }
 
 static void
+handle_new_device(struct libinput_device *device)
+{
+	syro_input_configure_device(&wm, device);
+}
+
+static void
 handle_activate(void)
 {
 	fprintf(stderr, "syro: session activated\n");
@@ -187,7 +247,7 @@ handle_deactivate(void)
 static const struct swc_manager swc_manager = {
 	.new_screen = new_screen,
 	.new_window = handle_new_window,
-	.new_device = syro_input_configure_device,
+	.new_device = handle_new_device,
 	.activate = handle_activate,
 	.deactivate = handle_deactivate,
 };
@@ -199,6 +259,16 @@ handle_term_signal(int signal_number, void *data)
 	(void)data;
 
 	wl_display_terminate(wm.display);
+	return 0;
+}
+
+static int
+handle_sighup(int signal_number, void *data)
+{
+	(void)signal_number;
+	(void)data;
+
+	(void)syro_wm_reload_config(&wm);
 	return 0;
 }
 
@@ -229,6 +299,7 @@ int
 main(int argc, char *argv[])
 {
 	const char *socket_name = NULL;
+	const char *cli_config = NULL;
 	bool swc_ready = false;
 	int exit_code = 1;
 
@@ -243,6 +314,17 @@ main(int argc, char *argv[])
 			print_usage(argv[0]);
 			return 0;
 		}
+		if (strcmp(argv[i], "-c") == 0 ||
+		    strcmp(argv[i], "--config") == 0) {
+			if (i + 1 >= argc) {
+				fprintf(stderr,
+				        "syro: %s requires a file path\n",
+				        argv[i]);
+				return 1;
+			}
+			cli_config = argv[++i];
+			continue;
+		}
 		fprintf(stderr, "syro: unknown option '%s'\n", argv[i]);
 		print_usage(argv[0]);
 		return 1;
@@ -250,11 +332,37 @@ main(int argc, char *argv[])
 
 	signal(SIGPIPE, SIG_IGN);
 	wl_list_init(&wm.screens);
+	wm.ipc_fd = -1;
+
+	syro_config_default(&wm.cfg);
+	if (cli_config != NULL) {
+		if (snprintf(wm.config_path, sizeof(wm.config_path), "%s",
+		             cli_config) >= (int)sizeof(wm.config_path)) {
+			fprintf(stderr, "syro: config path too long\n");
+			return 1;
+		}
+		wm.config_path_explicit = true;
+	} else {
+		(void)syro_config_default_path(getenv("XDG_CONFIG_HOME"),
+		                               getenv("HOME"), wm.config_path,
+		                               sizeof(wm.config_path));
+	}
+	if (wm.config_path[0] != '\0') {
+		if (load_config_into(&wm, &wm.cfg)) {
+			fprintf(stderr, "syro: loaded config from %s\n",
+			        wm.config_path);
+		} else if (wm.config_path_explicit) {
+			fprintf(stderr,
+			        "syro: warning: could not read %s (using defaults)\n",
+			        wm.config_path);
+		}
+	}
+
 	syro_canvas_init(&wm.canvas, 1920, 1080);
-	syro_wm_model_init(&wm.model, SYRO_CASCADE_STEP);
+	syro_wm_model_init(&wm.model, wm.cfg.cascade_step);
 	syro_bookmarks_init(&wm.bookmarks);
 	syro_overview_init(&wm.overview);
-	syro_scroll_latch_init(&wm.scroll_latch, SYRO_SCROLL_LATCH_MS);
+	syro_scroll_latch_init(&wm.scroll_latch, wm.cfg.scroll_latch_ms);
 
 	wm.display = wl_display_create();
 	if (wm.display == NULL) {
@@ -296,14 +404,21 @@ main(int argc, char *argv[])
 		goto out;
 	}
 
+	if (!syro_ipc_init(&wm, socket_name)) {
+		fprintf(stderr,
+		        "syro: warning: IPC disabled (could not start socket)\n");
+	}
+
 	wm.sigint_src = wl_event_loop_add_signal(
 		wm.event_loop, SIGINT, handle_term_signal, NULL);
 	wm.sigterm_src = wl_event_loop_add_signal(
 		wm.event_loop, SIGTERM, handle_term_signal, NULL);
+	wm.sighup_src = wl_event_loop_add_signal(
+		wm.event_loop, SIGHUP, handle_sighup, NULL);
 	wm.sigchld_src = wl_event_loop_add_signal(
 		wm.event_loop, SIGCHLD, handle_sigchld, NULL);
 	if (wm.sigint_src == NULL || wm.sigterm_src == NULL ||
-	    wm.sigchld_src == NULL) {
+	    wm.sighup_src == NULL || wm.sigchld_src == NULL) {
 		fprintf(stderr, "syro: failed to register signal handlers\n");
 		goto out;
 	}
@@ -313,6 +428,7 @@ main(int argc, char *argv[])
 
 out:
 	wm.shutting_down = true;
+	syro_ipc_finalize(&wm);
 	syro_anim_finalize(&wm);
 	syro_view_finalize(&wm);
 	if (wm.sigint_src != NULL) {
@@ -320,6 +436,9 @@ out:
 	}
 	if (wm.sigterm_src != NULL) {
 		wl_event_source_remove(wm.sigterm_src);
+	}
+	if (wm.sighup_src != NULL) {
+		wl_event_source_remove(wm.sighup_src);
 	}
 	if (wm.sigchld_src != NULL) {
 		wl_event_source_remove(wm.sigchld_src);

@@ -42,10 +42,23 @@ executable(
     'src/wm/view.c',
     'src/wm/input.c',
     'src/wm/anim.c',
+    'src/wm/ipc.c',
   ),
   include_directories : src_inc,
   link_with : syro_core_lib,
   dependencies : [swc_dep, wayland_server_dep, libinput_dep, xkbcommon_dep, m_dep],
+  c_args : ['-D_POSIX_C_SOURCE=200809L'],
+  install : true,
+)
+
+executable(
+  'syroctl',
+  files(
+    'src/ctl/syroctl.c',
+  ),
+  include_directories : src_inc,
+  link_with : syro_core_lib,
+  dependencies : [m_dep],
   c_args : ['-D_POSIX_C_SOURCE=200809L'],
   install : true,
 )

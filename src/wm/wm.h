@@ -7,34 +7,26 @@
 #include <wayland-server.h>
 
 #include "core/canvas.h"
+#include "core/config.h"
+#include "core/ipc_proto.h"
 #include "core/physics.h"
 #include "core/spatial.h"
 #include "core/window_model.h"
 
 struct libinput_device;
+struct syro_ipc_client;
 
-#define SYRO_DECOR_BORDER       2u
-#define SYRO_DECOR_TITLEBAR     24u
-#define SYRO_DECOR_ACTIVE_BG    0xff4a6fa5u
-#define SYRO_DECOR_INACTIVE_BG  0xff2b303bu
-#define SYRO_DECOR_ACTIVE_FG    0xffffffffu
-#define SYRO_DECOR_INACTIVE_FG  0xffa7b0beu
-#define SYRO_DECOR_FONT         "Cozette,sans-serif:pixelsize=14:style=Bold"
+#define SYRO_MAX_REG_BINDINGS    160
+#define SYRO_IPC_MAX_CLIENTS     16
+#define SYRO_PATH_MAX            512
 
-#define SYRO_CASCADE_STEP       36u
-#define SYRO_PAN_SCROLL_SCALE   1.5
-#define SYRO_PAN_KEY_STEP       120.0
-#define SYRO_MOVE_KEY_STEP      60.0
-#define SYRO_KEY_RESIZE_STEP    40
-#define SYRO_SNAP_THRESHOLD     16.0
-#define SYRO_SCROLL_LATCH_MS    150u
-#define SYRO_ANIM_FRAME_MS       8
+#define SYRO_PAN_KEY_STEP        120.0
+#define SYRO_MOVE_KEY_STEP       60.0
+#define SYRO_KEY_RESIZE_STEP     40
 #define SYRO_ZOOM_FRAME_MS       16
 #define SYRO_SCROLL_RELEASE_MS   90
-#define SYRO_ZOOM_MIN            0.15
 #define SYRO_ZOOM_MAX            2.5
 #define SYRO_ZOOM_STEP_FACTOR    1.25
-#define SYRO_OVERVIEW_MARGIN     64.0
 #define SYRO_OVERVIEW_EMPTY_ZOOM 0.5
 
 /** Active pointer-driven window manipulation mode. */
@@ -58,12 +50,28 @@ struct syro_win {
 	bool title_text_enabled;
 };
 
+/** Tracked binding entry so reload can cleanly remove/re-add all bindings. */
+struct syro_reg_binding {
+	enum swc_binding_type type;
+	uint32_t modifiers;
+	uint32_t value;
+};
+
+/** Context passed to swc_add_binding for user-defined [bindings] entries. */
+struct syro_custom_bind_ctx {
+	struct syro_wm *wm;
+	struct syro_ipc_cmd cmd;
+};
+
 /** Central compositor state for the Wayland/neuswc platform layer. */
 struct syro_wm {
 	struct wl_display *display;
 	struct wl_event_loop *event_loop;
 	struct wl_list screens;
 	struct syro_screen *primary_screen;
+	struct syro_config cfg;
+	char config_path[SYRO_PATH_MAX];
+	bool config_path_explicit;
 	struct syro_canvas canvas;
 	struct syro_physics physics;
 	struct syro_window_model model;
@@ -71,6 +79,11 @@ struct syro_wm {
 	struct syro_overview_state overview;
 	struct syro_scroll_latch scroll_latch;
 	bool escape_binding_active;
+	struct syro_reg_binding reg_bindings[SYRO_MAX_REG_BINDINGS];
+	size_t reg_binding_count;
+	struct syro_custom_bind_ctx custom_binds[SYRO_CONFIG_MAX_BINDINGS];
+	size_t custom_bind_count;
+	uint32_t registered_axis_mods;
 	enum syro_drag_mode drag_mode;
 	struct syro_win *drag_win;
 	struct wl_event_source *drag_timer;
@@ -84,10 +97,24 @@ struct syro_wm {
 	struct wl_event_source *anim_timer;
 	uint64_t anim_last_tick_ms;
 	bool anim_awaiting_release;
+	int ipc_fd;
+	char ipc_path[SYRO_PATH_MAX];
+	struct wl_event_source *ipc_src;
+	struct syro_ipc_client *ipc_clients[SYRO_IPC_MAX_CLIENTS];
 	struct wl_event_source *sigint_src;
 	struct wl_event_source *sigterm_src;
+	struct wl_event_source *sighup_src;
 	struct wl_event_source *sigchld_src;
 };
+
+/** Reload runtime configuration from disk and apply live changes. */
+bool syro_wm_reload_config(struct syro_wm *wm);
+
+/** Spawn an arbitrary shell command in a detached child process. */
+void syro_wm_spawn_command(const char *cmd);
+
+/** Spawn configured terminal (or fallback list if unset). */
+void syro_wm_spawn_terminal(const struct syro_wm *wm);
 
 /** Initialize view subsystem timers (disarmed on-demand drag timer). */
 bool syro_view_init(struct syro_wm *wm);
@@ -95,8 +122,12 @@ bool syro_view_init(struct syro_wm *wm);
 /** Destroy view subsystem timers prior to compositor teardown. */
 void syro_view_finalize(struct syro_wm *wm);
 
-/** Return the default outward decoration extents used for new windows. */
-struct syro_decor_extents syro_view_default_decor_extents(void);
+/** Re-apply runtime config (decor, cascade step) to all managed windows. */
+void syro_view_apply_config(struct syro_wm *wm);
+
+/** Return the configured outward decoration extents used for new windows. */
+struct syro_decor_extents
+syro_view_default_decor_extents(const struct syro_wm *wm);
 
 /** Wrap and show a newly created swc_window, placing and focusing it. */
 void syro_view_new(struct syro_wm *wm, struct swc_window *swc_win);
@@ -169,6 +200,9 @@ void syro_view_zoom_reset(struct syro_wm *wm);
 /** Initialize physics simulation and disarmed on-demand animation timer. */
 bool syro_anim_init(struct syro_wm *wm);
 
+/** Apply updated physics configuration values from wm->cfg. */
+void syro_anim_apply_config(struct syro_wm *wm);
+
 /** Cancel animations and destroy the on-demand animation timer. */
 void syro_anim_finalize(struct syro_wm *wm);
 
@@ -189,12 +223,26 @@ void syro_anim_jump_camera(struct syro_wm *wm, double target_x, double target_y,
 void syro_anim_cancel(struct syro_wm *wm);
 
 /** Configure laptop-friendly libinput defaults on newly discovered devices. */
-void syro_input_configure_device(struct libinput_device *device);
+void syro_input_configure_device(const struct syro_wm *wm,
+                                 struct libinput_device *device);
 
 /** Register all keyboard, pointer button, and scroll axis bindings. */
 bool syro_input_register_bindings(struct syro_wm *wm);
 
+/** Unregister tracked keyboard and pointer button bindings prior to reload. */
+void syro_input_unregister_bindings(struct syro_wm *wm);
+
 /** Dynamically enable/disable temporary unmodified Escape binding for overview. */
 void syro_input_set_overview_escape(struct syro_wm *wm, bool enable);
+
+/** Start non-blocking AF_UNIX IPC socket server in wl_event_loop. */
+bool syro_ipc_init(struct syro_wm *wm, const char *wayland_display);
+
+/** Close all IPC clients, remove listener source, and unlink socket file. */
+void syro_ipc_finalize(struct syro_wm *wm);
+
+/** Execute a parsed IPC command and format its response into reply_buf. */
+bool syro_ipc_exec_cmd(struct syro_wm *wm, const struct syro_ipc_cmd *cmd,
+                       char *reply_buf, size_t reply_size);
 
 #endif

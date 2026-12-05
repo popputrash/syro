@@ -7,6 +7,16 @@
 #define SYRO_MIN_WIN_W 160
 #define SYRO_MIN_WIN_H 100
 
+static int
+drag_frame_ms(const struct syro_wm *wm)
+{
+	if (wm != NULL && wm->cfg.frame_interval_ms >= 4 &&
+	    wm->cfg.frame_interval_ms <= 60) {
+		return (int)wm->cfg.frame_interval_ms;
+	}
+	return 8;
+}
+
 static void
 arm_drag_timer(struct syro_wm *wm, int delay_ms)
 {
@@ -129,7 +139,7 @@ handle_drag_timer(void *data)
 			snap = syro_spatial_snap_move(&wm->model, &wm->canvas,
 			                              win->node, raw_wx,
 			                              raw_wy,
-			                              SYRO_SNAP_THRESHOLD);
+			                              wm->cfg.snap_distance);
 			win->node->wx = snap.wx;
 			win->node->wy = snap.wy;
 			syro_canvas_world_to_screen(&wm->canvas, win->node->wx,
@@ -138,7 +148,7 @@ handle_drag_timer(void *data)
 		}
 	}
 
-	arm_drag_timer(wm, SYRO_ANIM_FRAME_MS);
+	arm_drag_timer(wm, drag_frame_ms(wm));
 	return 0;
 }
 
@@ -315,15 +325,41 @@ syro_view_finalize(struct syro_wm *wm)
 }
 
 struct syro_decor_extents
-syro_view_default_decor_extents(void)
+syro_view_default_decor_extents(const struct syro_wm *wm)
 {
+	uint32_t border = wm != NULL ? wm->cfg.border_width : 2u;
+	uint32_t titlebar = wm != NULL ? wm->cfg.titlebar_height : 24u;
 	struct syro_decor_extents decor = {
-		.top = SYRO_DECOR_TITLEBAR,
-		.right = SYRO_DECOR_BORDER,
-		.bottom = SYRO_DECOR_BORDER,
-		.left = SYRO_DECOR_BORDER,
+		.top = titlebar > 0 ? titlebar : border,
+		.right = border,
+		.bottom = border,
+		.left = border,
 	};
 	return decor;
+}
+
+void
+syro_view_apply_config(struct syro_wm *wm)
+{
+	struct syro_decor_extents decor;
+
+	if (wm == NULL) {
+		return;
+	}
+
+	wm->model.cascade_step = wm->cfg.cascade_step;
+	decor = syro_view_default_decor_extents(wm);
+
+	for (struct syro_win_node *node = wm->model.head; node != NULL;
+	     node = node->next) {
+		struct syro_win *win = node->wm_handle;
+
+		node->decor = decor;
+		if (win != NULL) {
+			syro_view_apply_decor(wm, win);
+		}
+	}
+	syro_view_sync_all(wm);
 }
 
 void
@@ -363,7 +399,7 @@ syro_view_new(struct syro_wm *wm, struct swc_window *swc_win)
 		}
 	}
 
-	decor = syro_view_default_decor_extents();
+	decor = syro_view_default_decor_extents(wm);
 	syro_wm_model_compute_spawn_pos(&wm->model, &wm->canvas, geom.width,
 	                                geom.height, decor, parent_node,
 	                                &wx, &wy);
@@ -419,23 +455,25 @@ syro_view_apply_decor(struct syro_wm *wm, struct syro_win *win)
 	}
 
 	decor = (struct swc_decor){
-		.color = active ? SYRO_DECOR_ACTIVE_BG : SYRO_DECOR_INACTIVE_BG,
+		.color = active ? wm->cfg.active_color : wm->cfg.inactive_color,
 		.top = win->node->decor.top,
 		.right = win->node->decor.right,
 		.bottom = win->node->decor.bottom,
 		.left = win->node->decor.left,
 		.parts = NULL,
 		.title = {
-			.enabled = show_title,
+			.enabled = show_title && wm->cfg.titlebar_height > 0,
 			.edge = SWC_DECOR_EDGE_TOP,
 			.align = SWC_DECOR_ALIGN_START,
-			.string = show_title ? title : NULL,
-			.color = active ? SYRO_DECOR_ACTIVE_FG
-			                : SYRO_DECOR_INACTIVE_FG,
+			.string = (show_title && wm->cfg.titlebar_height > 0)
+			              ? title
+			              : NULL,
+			.color = active ? wm->cfg.active_title_color
+			                : wm->cfg.inactive_title_color,
 			.padding = 8,
 			.offset_x = 0,
 			.offset_y = 0,
-			.font = SYRO_DECOR_FONT,
+			.font = wm->cfg.font[0] != '\0' ? wm->cfg.font : NULL,
 		},
 	};
 
@@ -586,7 +624,7 @@ syro_view_begin_move(struct syro_wm *wm, struct syro_win *win)
 	wm->drag_mode = SYRO_DRAG_MOVE;
 	wm->drag_win = win;
 	sync_decor_title_visibility(wm, win);
-	arm_drag_timer(wm, SYRO_ANIM_FRAME_MS);
+	arm_drag_timer(wm, drag_frame_ms(wm));
 }
 
 void
@@ -934,7 +972,7 @@ syro_view_move_focused_by(struct syro_wm *wm, double dx, double dy)
 
 	snap = syro_spatial_snap_move(&wm->model, &wm->canvas, node,
 	                              node->wx + dx, node->wy + dy,
-	                              SYRO_SNAP_THRESHOLD);
+	                              wm->cfg.snap_distance);
 	node->wx = snap.wx;
 	node->wy = snap.wy;
 
@@ -975,8 +1013,8 @@ syro_view_toggle_overview(struct syro_wm *wm)
 	syro_input_set_overview_escape(wm, true);
 
 	if (syro_wm_model_bounds(&wm->model, &bounds) &&
-	    syro_canvas_fit_bounds(&wm->canvas, bounds, SYRO_OVERVIEW_MARGIN,
-	                           SYRO_ZOOM_MIN, &tx, &ty, &tz)) {
+	    syro_canvas_fit_bounds(&wm->canvas, bounds, wm->cfg.overview_margin,
+	                           wm->cfg.min_zoom, &tx, &ty, &tz)) {
 		syro_anim_jump_camera(wm, tx, ty, tz);
 	} else {
 		syro_anim_jump_camera(wm, wm->canvas.cam_x, wm->canvas.cam_y,
@@ -1045,8 +1083,8 @@ syro_view_zoom_step(struct syro_wm *wm, double factor)
 	}
 
 	target_zoom = wm->canvas.zoom * factor;
-	if (target_zoom < SYRO_ZOOM_MIN) {
-		target_zoom = SYRO_ZOOM_MIN;
+	if (target_zoom < wm->cfg.min_zoom) {
+		target_zoom = wm->cfg.min_zoom;
 	} else if (target_zoom > SYRO_ZOOM_MAX) {
 		target_zoom = SYRO_ZOOM_MAX;
 	}
