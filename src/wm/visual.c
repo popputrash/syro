@@ -12,25 +12,15 @@
 #define SYRO_CURSOR_HOTSPOT   12
 #define SYRO_DECOR_TILE_SPAN  16u
 
-#define SYRO_MAC_TL_MIN_W     76u
-#define SYRO_MAC_TR_MIN_W     14u
-#define SYRO_MAC_BOT_CORNER_W 12u
-#define SYRO_MAC_TOP_RADIUS   10.0
-#define SYRO_MAC_BOT_RADIUS   8.0
-#define SYRO_MAC_BTN_X_CLOSE  18.0
-#define SYRO_MAC_BTN_X_CENTER 38.0
-#define SYRO_MAC_BTN_X_MAX    58.0
-#define SYRO_MAC_BTN_RADIUS   5.5
-#define SYRO_MAC_BTN_HIT_R    8.0
+#define SYRO_TOP_CORNER_W     16u
+#define SYRO_BOT_CORNER_W     12u
+#define SYRO_TOP_RADIUS       12.0
+#define SYRO_BOT_RADIUS       8.0
 
 struct decor_palette {
-	uint32_t base;
-	uint32_t top_grad;
-	uint32_t bot_grad;
+	uint32_t fill;
 	uint32_t outer_rim;
-	uint32_t inner_hi;
 	uint32_t divider;
-	bool active;
 };
 
 struct rgba_f {
@@ -63,35 +53,6 @@ shade_opaque(uint32_t argb, int delta)
 	uint32_t b = clamp_u8((int)(argb & 0xffu) + delta);
 
 	return 0xff000000u | (r << 16) | (g << 8) | b;
-}
-
-static uint32_t
-lerp_opaque(uint32_t a, uint32_t b, double t)
-{
-	double ar;
-	double ag;
-	double ab;
-	double br;
-	double bg;
-	double bb;
-
-	if (t <= 0.0) {
-		return a | 0xff000000u;
-	}
-	if (t >= 1.0) {
-		return b | 0xff000000u;
-	}
-	ar = (double)((a >> 16) & 0xffu);
-	ag = (double)((a >> 8) & 0xffu);
-	ab = (double)(a & 0xffu);
-	br = (double)((b >> 16) & 0xffu);
-	bg = (double)((b >> 8) & 0xffu);
-	bb = (double)(b & 0xffu);
-
-	return 0xff000000u |
-	       (clamp_u8((int)lround(ar + (br - ar) * t)) << 16) |
-	       (clamp_u8((int)lround(ag + (bg - ag) * t)) << 8) |
-	       clamp_u8((int)lround(ab + (bb - ab) * t));
 }
 
 static uint32_t
@@ -134,39 +95,24 @@ make_palette(uint32_t base_color, bool active)
 	struct decor_palette pal;
 	uint32_t base = 0xff000000u | (base_color & 0x00ffffffu);
 
-	pal.base = base;
-	pal.active = active;
+	pal.fill = base;
 	if (active) {
-		pal.top_grad = shade_opaque(base, 12);
-		pal.bot_grad = shade_opaque(base, -5);
-		pal.outer_rim = shade_opaque(base, 40);
-		pal.inner_hi = shade_opaque(base, 22);
-		pal.divider = shade_opaque(base, -18);
+		pal.outer_rim = shade_opaque(base, 28);
+		pal.divider = shade_opaque(base, 16);
 	} else {
-		pal.top_grad = shade_opaque(base, 5);
-		pal.bot_grad = shade_opaque(base, -2);
-		pal.outer_rim = shade_opaque(base, 24);
-		pal.inner_hi = shade_opaque(base, 10);
-		pal.divider = shade_opaque(base, -12);
+		pal.outer_rim = shade_opaque(base, 16);
+		pal.divider = shade_opaque(base, 10);
 	}
 	return pal;
-}
-
-static uint32_t
-titlebar_fill_at_y(const struct decor_palette *pal, double y, double h)
-{
-	double t = (h > 1.0) ? (y / (h - 1.0)) : 0.0;
-
-	return lerp_opaque(pal->top_grad, pal->bot_grad, t);
 }
 
 static double
 top_corner_radius(uint32_t top_h, uint32_t corner_w)
 {
-	double r = SYRO_MAC_TOP_RADIUS;
+	double r = SYRO_TOP_RADIUS;
 
-	if ((double)top_h * 0.45 < r) {
-		r = (double)top_h * 0.45;
+	if ((double)top_h * 0.48 < r) {
+		r = (double)top_h * 0.48;
 	}
 	if ((double)corner_w - 1.0 < r) {
 		r = (double)corner_w - 1.0;
@@ -177,7 +123,7 @@ top_corner_radius(uint32_t top_h, uint32_t corner_w)
 static double
 bottom_corner_radius(uint32_t bot_h, uint32_t corner_w)
 {
-	double r = SYRO_MAC_BOT_RADIUS;
+	double r = SYRO_BOT_RADIUS;
 
 	if ((double)bot_h - 0.5 < r) {
 		r = (double)bot_h - 0.5;
@@ -188,68 +134,21 @@ bottom_corner_radius(uint32_t bot_h, uint32_t corner_w)
 	return r > 1.5 ? r : 0.0;
 }
 
-static uint32_t
-traffic_light_sample(const struct decor_palette *pal, double sx, double sy,
-                     double cy, uint32_t fallback_rgb)
-{
-	static const double centers[3] = {
-		SYRO_MAC_BTN_X_CLOSE,
-		SYRO_MAC_BTN_X_CENTER,
-		SYRO_MAC_BTN_X_MAX,
-	};
-	static const uint32_t active_fill[3] = {
-		0xffff5f57u, /* close (red) */
-		0xfffebc2eu, /* center (yellow) */
-		0xff28c840u, /* maximize (green) */
-	};
-	static const uint32_t active_stroke[3] = {
-		0xffe0443eu,
-		0xffd89e24u,
-		0xff1aab29u,
-	};
-	const uint32_t inactive_fill = 0xff464a54u;
-	const uint32_t inactive_stroke = 0xff363a42u;
-
-	for (size_t i = 0; i < 3; i++) {
-		double dx = sx - centers[i];
-		double dy = sy - cy;
-		double d = hypot(dx, dy);
-
-		if (d <= SYRO_MAC_BTN_RADIUS) {
-			uint32_t fill =
-				pal->active ? active_fill[i] : inactive_fill;
-			uint32_t stroke = pal->active ? active_stroke[i]
-			                              : inactive_stroke;
-
-			if (d >= SYRO_MAC_BTN_RADIUS - 0.9) {
-				return stroke;
-			}
-			if (pal->active && dy < -1.5 && d < 3.6) {
-				return shade_opaque(fill, 18);
-			}
-			return fill;
-		}
-	}
-	return fallback_rgb;
-}
-
 /*
- * Supersampled (4x4) premultiplied ARGB8888 macOS corner renderer.
- * Draws smoothly anti-aliased rounded outer arcs, 1px hairline border,
- * subtle top catchlight, and (for top-left) active/inactive traffic lights.
+ * Supersampled (4x4) premultiplied ARGB8888 flat rounded corner renderer.
+ * Draws a clean flat fill with an anti-aliased rounded outer arc, subtle 1px
+ * outer hairline border, and 1px hairline divider above client content.
  */
 static uint32_t *
-render_macos_corner(struct wld_context *ctx, struct wld_renderer *renderer,
-                    uint32_t w, uint32_t h, const struct decor_palette *pal,
-                    bool is_top, bool is_left)
+render_flat_corner(struct wld_context *ctx, struct wld_renderer *renderer,
+                   uint32_t w, uint32_t h, const struct decor_palette *pal,
+                   bool is_top, bool is_left)
 {
 	struct wld_buffer *buf;
 	uint32_t *pixels;
 	size_t row_bytes;
 	double r = is_top ? top_corner_radius(h, w)
 	                  : bottom_corner_radius(h, w);
-	bool draw_buttons = is_top && is_left && h >= 18 && w >= 68;
-	double btn_cy = (double)h * 0.5;
 
 	if (ctx == NULL || renderer == NULL || w == 0 || h == 0) {
 		return NULL;
@@ -299,9 +198,8 @@ render_macos_corner(struct wld_context *ctx, struct wld_renderer *renderer,
 					            ((double)sx + 0.5) * 0.25;
 					double dx_edge =
 						is_left ? px : ((double)w - px);
-					double dist_out = 0.0;
-					double dist_in_edge;
-					uint32_t rgb;
+					double dist_out;
+					uint32_t rgb = pal->fill;
 					struct rgba_f c;
 
 					if (r > 0.0 && dx_edge < r &&
@@ -320,35 +218,12 @@ render_macos_corner(struct wld_context *ctx, struct wld_renderer *renderer,
 						               : dy_edge;
 					}
 
-					if (is_top) {
-						rgb = titlebar_fill_at_y(
-							pal, py, (double)h);
-						if (dist_out < 1.05) {
-							rgb = pal->outer_rim;
-						} else if (dy_edge < 2.05 &&
-						           dx_edge >= 1.05) {
-							rgb = pal->inner_hi;
-						} else if ((double)h - py <
-						               1.0 &&
-						           dx_edge >= 1.05) {
-							rgb = pal->divider;
-						}
-						if (draw_buttons &&
-						    dist_out >= 1.05) {
-							rgb = traffic_light_sample(
-								pal, px, py,
-								btn_cy, rgb);
-						}
-					} else {
-						dist_in_edge = py;
-						rgb = pal->bot_grad;
-						if (dist_out < 1.05) {
-							rgb = pal->outer_rim;
-						} else if (dist_in_edge < 1.0 &&
-						           dx_edge >= 1.05 &&
-						           h >= 4) {
-							rgb = pal->divider;
-						}
+					if (dist_out < 1.05) {
+						rgb = pal->outer_rim;
+					} else if (is_top &&
+					           (double)h - py < 1.0 &&
+					           dx_edge >= 1.05) {
+						rgb = pal->divider;
 					}
 
 					c = rgb_from_u32(rgb, 1.0);
@@ -431,14 +306,8 @@ draw_decor_top(struct wld_renderer *r, uint32_t w, uint32_t h, const void *ctx)
 {
 	const struct decor_palette *pal = ctx;
 
-	for (uint32_t y = 0; y < h; y++) {
-		uint32_t col = titlebar_fill_at_y(pal, (double)y, (double)h);
-		wld_fill_rectangle(r, col, 0, (int32_t)y, w, 1);
-	}
+	wld_fill_rectangle(r, pal->fill, 0, 0, w, h);
 	wld_fill_rectangle(r, pal->outer_rim, 0, 0, w, 1);
-	if (h >= 3) {
-		wld_fill_rectangle(r, pal->inner_hi, 0, 1, w, 1);
-	}
 	if (h >= 2) {
 		wld_fill_rectangle(r, pal->divider, 0, (int32_t)(h - 1), w, 1);
 	}
@@ -449,7 +318,7 @@ draw_decor_left(struct wld_renderer *r, uint32_t w, uint32_t h, const void *ctx)
 {
 	const struct decor_palette *pal = ctx;
 
-	wld_fill_rectangle(r, pal->bot_grad, 0, 0, w, h);
+	wld_fill_rectangle(r, pal->fill, 0, 0, w, h);
 	wld_fill_rectangle(r, pal->outer_rim, 0, 0, 1, h);
 }
 
@@ -459,7 +328,7 @@ draw_decor_right(struct wld_renderer *r, uint32_t w, uint32_t h,
 {
 	const struct decor_palette *pal = ctx;
 
-	wld_fill_rectangle(r, pal->bot_grad, 0, 0, w, h);
+	wld_fill_rectangle(r, pal->fill, 0, 0, w, h);
 	wld_fill_rectangle(r, pal->outer_rim, (int32_t)(w - 1), 0, 1, h);
 }
 
@@ -469,10 +338,7 @@ draw_decor_bottom(struct wld_renderer *r, uint32_t w, uint32_t h,
 {
 	const struct decor_palette *pal = ctx;
 
-	wld_fill_rectangle(r, pal->bot_grad, 0, 0, w, h);
-	if (h >= 4) {
-		wld_fill_rectangle(r, pal->divider, 0, 0, w, 1);
-	}
+	wld_fill_rectangle(r, pal->fill, 0, 0, w, h);
 	wld_fill_rectangle(r, pal->outer_rim, 0, (int32_t)(h - 1), w, 1);
 }
 
@@ -536,7 +402,7 @@ build_decor_corner(struct wld_context *ctx, struct wld_renderer *renderer,
 	}
 	return assign_part_pixels(
 		part, slot, w, h,
-		render_macos_corner(ctx, renderer, w, h, pal, is_top, is_left));
+		render_flat_corner(ctx, renderer, w, h, pal, is_top, is_left));
 }
 
 static bool
@@ -560,24 +426,19 @@ build_decor_asset(struct wld_context *ctx, struct wld_renderer *renderer,
 	}
 
 	if (ext.top > 0) {
-		tl_w = ext.top >= 18
-		           ? (ext.left > SYRO_MAC_TL_MIN_W ? ext.left
-		                                           : SYRO_MAC_TL_MIN_W)
-		           : (ext.left > SYRO_MAC_TR_MIN_W ? ext.left
-		                                           : SYRO_MAC_TR_MIN_W);
-		tr_w = ext.right > SYRO_MAC_TR_MIN_W ? ext.right
-		                                     : SYRO_MAC_TR_MIN_W;
+		tl_w = ext.left > SYRO_TOP_CORNER_W ? ext.left
+		                                    : SYRO_TOP_CORNER_W;
+		tr_w = ext.right > SYRO_TOP_CORNER_W ? ext.right
+		                                     : SYRO_TOP_CORNER_W;
 	}
 	if (ext.bottom > 0) {
 		bl_w = ext.bottom >= 4
-		           ? (ext.left > SYRO_MAC_BOT_CORNER_W
-		                  ? ext.left
-		                  : SYRO_MAC_BOT_CORNER_W)
+		           ? (ext.left > SYRO_BOT_CORNER_W ? ext.left
+		                                           : SYRO_BOT_CORNER_W)
 		           : ext.left;
 		br_w = ext.bottom >= 4
-		           ? (ext.right > SYRO_MAC_BOT_CORNER_W
-		                  ? ext.right
-		                  : SYRO_MAC_BOT_CORNER_W)
+		           ? (ext.right > SYRO_BOT_CORNER_W ? ext.right
+		                                            : SYRO_BOT_CORNER_W)
 		           : ext.right;
 	}
 
@@ -631,10 +492,8 @@ draw_cursor_move(struct wld_renderer *r, uint32_t w, uint32_t h,
 	(void)ctx;
 	wld_fill_rectangle(r, 0x00000000u, 0, 0, w, h);
 
-	/* Dark outer silhouette for visibility on light and dark surfaces. */
 	wld_fill_rectangle(r, outline, 10, 4, 4, 16);
 	wld_fill_rectangle(r, outline, 4, 10, 16, 4);
-	/* Cardinal arrowhead outlines. */
 	wld_fill_rectangle(r, outline, 9, 3, 6, 4);
 	wld_fill_rectangle(r, outline, 11, 1, 2, 3);
 	wld_fill_rectangle(r, outline, 9, 17, 6, 4);
@@ -644,7 +503,6 @@ draw_cursor_move(struct wld_renderer *r, uint32_t w, uint32_t h,
 	wld_fill_rectangle(r, outline, 17, 9, 4, 6);
 	wld_fill_rectangle(r, outline, 20, 11, 3, 2);
 
-	/* Bright crisp cross + directional tips. */
 	wld_fill_rectangle(r, fg, 11, 3, 2, 18);
 	wld_fill_rectangle(r, fg, 3, 11, 18, 2);
 	wld_fill_rectangle(r, fg, 10, 4, 4, 2);
@@ -665,18 +523,15 @@ draw_cursor_resize(struct wld_renderer *r, uint32_t w, uint32_t h,
 	(void)ctx;
 	wld_fill_rectangle(r, 0x00000000u, 0, 0, w, h);
 
-	/* Diagonal NW <-> SE shaft outline. */
 	for (int32_t d = -1; d <= 1; d++) {
 		wld_draw_line(r, outline, 5 + d, 5, 18 + d, 18);
 		wld_draw_line(r, outline, 5, 5 + d, 18, 18 + d);
 	}
-	/* Corner arrowhead outlines (top-left & bottom-right). */
 	wld_fill_rectangle(r, outline, 3, 3, 9, 4);
 	wld_fill_rectangle(r, outline, 3, 3, 4, 9);
 	wld_fill_rectangle(r, outline, 12, 17, 9, 4);
 	wld_fill_rectangle(r, outline, 17, 12, 4, 9);
 
-	/* Crisp bright diagonal shaft + corner brackets. */
 	wld_draw_line(r, fg, 5, 5, 18, 18);
 	wld_draw_line(r, fg, 6, 5, 18, 17);
 	wld_draw_line(r, fg, 5, 6, 17, 18);
@@ -697,7 +552,6 @@ draw_cursor_pan(struct wld_renderer *r, uint32_t w, uint32_t h, const void *ctx)
 	(void)ctx;
 	wld_fill_rectangle(r, 0x00000000u, 0, 0, w, h);
 
-	/* Outer dark ring + cardinal tick outlines. */
 	wld_draw_circle(r, outline, 12, 12, 8, false);
 	wld_draw_circle(r, outline, 12, 12, 6, false);
 	wld_fill_rectangle(r, outline, 10, 1, 4, 6);
@@ -706,7 +560,6 @@ draw_cursor_pan(struct wld_renderer *r, uint32_t w, uint32_t h, const void *ctx)
 	wld_fill_rectangle(r, outline, 17, 10, 6, 4);
 	wld_fill_rectangle(r, outline, 10, 10, 4, 4);
 
-	/* Bright reticle ring + cardinal ticks + accent center dot. */
 	wld_draw_circle(r, fg, 12, 12, 7, false);
 	wld_fill_rectangle(r, fg, 11, 2, 2, 4);
 	wld_fill_rectangle(r, fg, 11, 18, 2, 4);
@@ -843,46 +696,6 @@ syro_visual_decor_parts(const struct syro_wm *wm, bool active)
 	}
 	asset = active ? &wm->visual.active_decor : &wm->visual.inactive_decor;
 	return asset->ready ? &asset->parts : NULL;
-}
-
-enum syro_title_button
-syro_visual_titlebar_button_at(const struct syro_wm *wm,
-                               const struct syro_win *win, int32_t ux,
-                               int32_t uy)
-{
-	int32_t sx = 0;
-	int32_t sy = 0;
-	double rel_x;
-	double rel_y;
-	double cy;
-
-	if (wm == NULL || win == NULL || win->node == NULL ||
-	    win->node->is_fullscreen || win->node->decor.top < 18u) {
-		return SYRO_TITLE_BTN_NONE;
-	}
-
-	syro_canvas_world_to_screen(&wm->canvas, win->node->wx, win->node->wy,
-	                            &sx, &sy);
-	rel_x = (double)ux - (double)(sx - (int32_t)win->node->decor.left);
-	rel_y = (double)uy - (double)(sy - (int32_t)win->node->decor.top);
-	cy = (double)win->node->decor.top * 0.5;
-
-	if (rel_y < 0.0 || rel_y > (double)win->node->decor.top) {
-		return SYRO_TITLE_BTN_NONE;
-	}
-	if (hypot(rel_x - SYRO_MAC_BTN_X_CLOSE, rel_y - cy) <=
-	    SYRO_MAC_BTN_HIT_R) {
-		return SYRO_TITLE_BTN_CLOSE;
-	}
-	if (hypot(rel_x - SYRO_MAC_BTN_X_CENTER, rel_y - cy) <=
-	    SYRO_MAC_BTN_HIT_R) {
-		return SYRO_TITLE_BTN_CENTER;
-	}
-	if (hypot(rel_x - SYRO_MAC_BTN_X_MAX, rel_y - cy) <=
-	    SYRO_MAC_BTN_HIT_R) {
-		return SYRO_TITLE_BTN_MAXIMIZE;
-	}
-	return SYRO_TITLE_BTN_NONE;
 }
 
 void

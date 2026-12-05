@@ -307,12 +307,12 @@ syro_config_default(struct syro_config *cfg)
 	/* [decor] */
 	cfg->border_width = 2;
 	cfg->titlebar_height = 28;
-	cfg->active_color = 0xff2d3038u;
-	cfg->inactive_color = 0xff21242au;
-	cfg->active_title_color = 0xffebeef5u;
-	cfg->inactive_title_color = 0xff787e8cu;
+	cfg->active_color = 0xff17181cu;
+	cfg->inactive_color = 0xff121316u;
+	cfg->active_title_color = 0xffe4e6ebu;
+	cfg->inactive_title_color = 0xff6d727eu;
 	snprintf(cfg->font, sizeof(cfg->font),
-	         "Cozette,sans-serif:pixelsize=14:style=Bold");
+	         "SF Mono,monospace:pixelsize=13:style=Medium");
 
 	/* [spatial] */
 	cfg->snap_distance = 16.0;

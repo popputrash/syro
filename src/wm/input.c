@@ -728,26 +728,8 @@ handle_btn_left_unmodified(void *data, uint32_t time, uint32_t button,
 		syro_anim_cancel(wm);
 	}
 	if (win != NULL && hit.part == SYRO_HIT_TITLEBAR) {
-		int32_t ux = px;
-		int32_t uy = py;
-		enum syro_title_button tbtn;
-
-		syro_canvas_cursor_to_compositor(&wm->canvas, px, py, &ux, &uy);
-		tbtn = syro_visual_titlebar_button_at(wm, win, ux, uy);
-		if (tbtn == SYRO_TITLE_BTN_CLOSE) {
-			if (win->swc != NULL) {
-				swc_window_close(win->swc);
-			}
-		} else if (tbtn == SYRO_TITLE_BTN_CENTER) {
-			syro_view_focus_and_raise(wm, win);
-			syro_view_arrange_focused(wm, SYRO_ARRANGE_CENTER);
-		} else if (tbtn == SYRO_TITLE_BTN_MAXIMIZE) {
-			syro_view_focus_and_raise(wm, win);
-			syro_view_arrange_focused(wm, SYRO_ARRANGE_MAXIMIZE);
-		} else {
-			syro_view_focus_and_raise(wm, win);
-			syro_view_begin_move(wm, win);
-		}
+		syro_view_focus_and_raise(wm, win);
+		syro_view_begin_move(wm, win);
 		wm->left_btn_forwarded = false;
 	} else if (win != NULL && hit.part == SYRO_HIT_BORDER) {
 		syro_view_focus_and_raise(wm, win);

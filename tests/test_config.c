@@ -60,8 +60,8 @@ test_config_defaults_and_paths(void)
 	ASSERT_NEAR(cfg.friction, 6.5, 1e-9);
 	ASSERT(cfg.jump_duration_ms == 220 && cfg.frame_interval_ms == 8);
 	ASSERT(cfg.border_width == 2 && cfg.titlebar_height == 28);
-	ASSERT(cfg.active_color == 0xff2d3038u);
-	ASSERT(cfg.inactive_color == 0xff21242au);
+	ASSERT(cfg.active_color == 0xff17181cu);
+	ASSERT(cfg.inactive_color == 0xff121316u);
 	ASSERT_NEAR(cfg.snap_distance, 16.0, 1e-9);
 	ASSERT_NEAR(cfg.overview_margin, 64.0, 1e-9);
 	ASSERT_NEAR(cfg.min_zoom, 0.15, 1e-9);
@@ -191,7 +191,7 @@ test_config_invalid_values_and_reload_idempotence(void)
 	/* Invalid entries preserved defaults, valid entries still applied */
 	ASSERT(cfg.mod_key == SYRO_MOD_KEY_LOGO);
 	ASSERT(cfg.cascade_step == 36);
-	ASSERT(cfg.active_color == 0xff2d3038u);
+	ASSERT(cfg.active_color == 0xff17181cu);
 	ASSERT(cfg.border_width == 5);
 	ASSERT(cfg.binding_count == 1);
 	ASSERT(strcmp(cfg.bindings[0].key, "y") == 0);

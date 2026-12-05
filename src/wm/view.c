@@ -469,13 +469,13 @@ syro_view_apply_decor(struct syro_wm *wm, struct syro_win *win)
 		.title = {
 			.enabled = show_title && wm->cfg.titlebar_height > 0,
 			.edge = SWC_DECOR_EDGE_TOP,
-			.align = SWC_DECOR_ALIGN_CENTER,
+			.align = SWC_DECOR_ALIGN_START,
 			.string = (show_title && wm->cfg.titlebar_height > 0)
 			              ? title
 			              : NULL,
 			.color = active ? wm->cfg.active_title_color
 			                : wm->cfg.inactive_title_color,
-			.padding = 76,
+			.padding = 14,
 			.offset_x = 0,
 			.offset_y = 0,
 			.font = wm->cfg.font[0] != '\0' ? wm->cfg.font : NULL,
