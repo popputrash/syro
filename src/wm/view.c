@@ -1,15 +1,30 @@
 #include "wm/wm.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #define SYRO_MIN_WIN_W 160
 #define SYRO_MIN_WIN_H 100
 
+static void
+arm_drag_timer(struct syro_wm *wm, int delay_ms)
+{
+	if (wm == NULL || wm->drag_timer == NULL) {
+		return;
+	}
+	if (wl_event_source_timer_update(wm->drag_timer, delay_ms) < 0) {
+		fprintf(stderr, "syro: failed to update drag timer\n");
+	}
+}
+
 static bool
 should_enable_title_text(const struct syro_wm *wm, const struct syro_win *win)
 {
 	if (wm == NULL || win == NULL || win->node == NULL) {
+		return false;
+	}
+	if (win->node->is_fullscreen) {
 		return false;
 	}
 	if (wm->drag_mode != SYRO_DRAG_NONE && wm->drag_win == win) {
@@ -29,6 +44,98 @@ sync_decor_title_visibility(struct syro_wm *wm, struct syro_win *win)
 }
 
 static void
+exit_fullscreen_window(struct syro_wm *wm, struct syro_win *win)
+{
+	struct syro_win_node *node;
+	uint32_t w;
+	uint32_t h;
+	int32_t sx = 0;
+	int32_t sy = 0;
+
+	if (wm == NULL || win == NULL || win->swc == NULL ||
+	    win->node == NULL || !win->node->is_fullscreen) {
+		return;
+	}
+
+	node = win->node;
+	node->is_fullscreen = false;
+
+	/*
+	 * Call swc_window_set_stacked() directly instead of toggling
+	 * swc_window_set_fullscreen() a second time: neuswc's toggle-off path
+	 * omits set_mode(), leaving XDG_TOPLEVEL_STATE_FULLSCREEN stuck.
+	 */
+	swc_window_set_stacked(win->swc);
+
+	w = node->saved_pre_fs_rect.width >= (double)SYRO_MIN_WIN_W
+	        ? (uint32_t)lround(node->saved_pre_fs_rect.width)
+	        : SYRO_MIN_WIN_W;
+	h = node->saved_pre_fs_rect.height >= (double)SYRO_MIN_WIN_H
+	        ? (uint32_t)lround(node->saved_pre_fs_rect.height)
+	        : SYRO_MIN_WIN_H;
+
+	node->wx = node->saved_pre_fs_rect.x;
+	node->wy = node->saved_pre_fs_rect.y;
+	node->width = w;
+	node->height = h;
+
+	swc_window_set_size(win->swc, w, h);
+	syro_canvas_world_to_screen(&wm->canvas, node->wx, node->wy, &sx, &sy);
+	swc_window_set_position(win->swc, sx, sy);
+	syro_view_apply_decor(wm, win);
+}
+
+static int
+handle_drag_timer(void *data)
+{
+	struct syro_wm *wm = data;
+	struct syro_win *win;
+	int32_t fx = 0;
+	int32_t fy = 0;
+	int32_t px;
+	int32_t py;
+
+	if (wm == NULL || wm->drag_mode != SYRO_DRAG_MOVE ||
+	    wm->drag_win == NULL || wm->drag_win->swc == NULL ||
+	    wm->drag_win->node == NULL) {
+		arm_drag_timer(wm, 0);
+		return 0;
+	}
+
+	win = wm->drag_win;
+	if (swc_cursor_position(&fx, &fy)) {
+		px = wl_fixed_to_int(fx);
+		py = wl_fixed_to_int(fy);
+		if (px != wm->drag_last_px || py != wm->drag_last_py) {
+			double raw_wx;
+			double raw_wy;
+			struct syro_snap_result snap;
+			int32_t sx = 0;
+			int32_t sy = 0;
+
+			wm->drag_last_px = px;
+			wm->drag_last_py = py;
+			raw_wx = wm->canvas.cam_x + (double)px +
+			         wm->drag_grab_offset_x;
+			raw_wy = wm->canvas.cam_y + (double)py +
+			         wm->drag_grab_offset_y;
+			snap = syro_spatial_snap_move(&wm->model, &wm->canvas,
+			                              win->node, raw_wx,
+			                              raw_wy,
+			                              SYRO_SNAP_THRESHOLD);
+			win->node->wx = snap.wx;
+			win->node->wy = snap.wy;
+			syro_canvas_world_to_screen(&wm->canvas, win->node->wx,
+			                            win->node->wy, &sx, &sy);
+			swc_window_set_position(win->swc, sx, sy);
+		}
+	}
+
+	arm_drag_timer(wm, SYRO_ANIM_FRAME_MS);
+	return 0;
+}
+
+static void
 end_active_drag(struct syro_wm *wm)
 {
 	struct syro_win *win;
@@ -39,18 +146,24 @@ end_active_drag(struct syro_wm *wm)
 	}
 
 	win = wm->drag_win;
-	if (win != NULL && win->swc != NULL) {
-		if (wm->drag_mode == SYRO_DRAG_MOVE) {
-			swc_window_end_move(win->swc);
-		} else if (wm->drag_mode == SYRO_DRAG_RESIZE) {
-			swc_window_end_resize(win->swc);
+	if (wm->drag_mode == SYRO_DRAG_MOVE) {
+		arm_drag_timer(wm, 0);
+		if (win != NULL && win->swc != NULL && win->node != NULL &&
+		    swc_window_get_geometry(win->swc, &geom) &&
+		    geom.width > 0 && geom.height > 0) {
+			win->node->width = geom.width;
+			win->node->height = geom.height;
 		}
-
-		if (win->node != NULL &&
-		    swc_window_get_geometry(win->swc, &geom)) {
-			syro_wm_model_sync_from_screen(
-				win->node, &wm->canvas, geom.x, geom.y,
-				geom.width, geom.height);
+	} else if (wm->drag_mode == SYRO_DRAG_RESIZE) {
+		if (win != NULL && win->swc != NULL) {
+			swc_window_end_resize(win->swc);
+			if (win->node != NULL &&
+			    swc_window_get_geometry(win->swc, &geom)) {
+				syro_wm_model_sync_from_screen(
+					win->node, &wm->canvas, geom.x, geom.y,
+					geom.width, geom.height);
+				win->node->has_saved_pre_max = false;
+			}
 		}
 	}
 
@@ -79,6 +192,7 @@ window_destroy(void *data)
 	}
 
 	if (wm->drag_win == win) {
+		arm_drag_timer(wm, 0);
 		wm->drag_mode = SYRO_DRAG_NONE;
 		wm->drag_win = NULL;
 	}
@@ -161,6 +275,36 @@ static const struct swc_window_handler window_handler = {
 	.move = window_noop,
 	.resize = window_noop,
 };
+
+bool
+syro_view_init(struct syro_wm *wm)
+{
+	if (wm == NULL || wm->event_loop == NULL) {
+		return false;
+	}
+
+	wm->drag_timer =
+		wl_event_loop_add_timer(wm->event_loop, handle_drag_timer, wm);
+	if (wm->drag_timer == NULL) {
+		fprintf(stderr, "syro: wl_event_loop_add_timer failed (drag)\n");
+		return false;
+	}
+	return true;
+}
+
+void
+syro_view_finalize(struct syro_wm *wm)
+{
+	if (wm == NULL) {
+		return;
+	}
+
+	arm_drag_timer(wm, 0);
+	if (wm->drag_timer != NULL) {
+		wl_event_source_remove(wm->drag_timer);
+		wm->drag_timer = NULL;
+	}
+}
 
 struct syro_decor_extents
 syro_view_default_decor_extents(void)
@@ -247,6 +391,12 @@ syro_view_apply_decor(struct syro_wm *wm, struct syro_win *win)
 
 	if (wm == NULL || win == NULL || win->swc == NULL ||
 	    win->node == NULL) {
+		return;
+	}
+
+	if (win->node->is_fullscreen) {
+		win->title_text_enabled = false;
+		swc_window_set_decor(win->swc, NULL);
 		return;
 	}
 
@@ -377,17 +527,58 @@ syro_view_sync_all_sizes(struct syro_wm *wm)
 void
 syro_view_begin_move(struct syro_wm *wm, struct syro_win *win)
 {
-	if (wm == NULL || win == NULL || win->swc == NULL) {
+	int32_t fx = 0;
+	int32_t fy = 0;
+	int32_t px;
+	int32_t py;
+
+	if (wm == NULL || win == NULL || win->swc == NULL ||
+	    win->node == NULL) {
 		return;
 	}
 	syro_anim_cancel(wm);
 	if (wm->drag_mode != SYRO_DRAG_NONE) {
 		end_active_drag(wm);
 	}
+	if (!swc_cursor_position(&fx, &fy)) {
+		return;
+	}
+	px = wl_fixed_to_int(fx);
+	py = wl_fixed_to_int(fy);
+
+	if (win->node->is_fullscreen) {
+		struct syro_rect outer;
+		double cursor_wx = wm->canvas.cam_x + (double)px;
+		double cursor_wy = wm->canvas.cam_y + (double)py;
+
+		exit_fullscreen_window(wm, win);
+		outer = syro_wm_model_outer_rect(win->node);
+		if (cursor_wx < outer.x || cursor_wx > outer.x + outer.width ||
+		    cursor_wy < outer.y || cursor_wy > outer.y + outer.height) {
+			int32_t sx = 0;
+			int32_t sy = 0;
+
+			win->node->wx =
+				cursor_wx - (double)win->node->width * 0.5;
+			win->node->wy =
+				cursor_wy + (double)win->node->decor.top * 0.5;
+			syro_canvas_world_to_screen(&wm->canvas, win->node->wx,
+			                            win->node->wy, &sx, &sy);
+			swc_window_set_position(win->swc, sx, sy);
+		}
+	}
+
+	win->node->has_saved_pre_max = false;
+	syro_view_sync_all_sizes(wm);
+
+	wm->drag_grab_offset_x = win->node->wx - (wm->canvas.cam_x + (double)px);
+	wm->drag_grab_offset_y = win->node->wy - (wm->canvas.cam_y + (double)py);
+	wm->drag_last_px = px;
+	wm->drag_last_py = py;
 	wm->drag_mode = SYRO_DRAG_MOVE;
 	wm->drag_win = win;
 	sync_decor_title_visibility(wm, win);
-	swc_window_begin_move(win->swc);
+	arm_drag_timer(wm, SYRO_ANIM_FRAME_MS);
 }
 
 void
@@ -402,13 +593,18 @@ syro_view_end_move(struct syro_wm *wm)
 void
 syro_view_begin_resize(struct syro_wm *wm, struct syro_win *win)
 {
-	if (wm == NULL || win == NULL || win->swc == NULL) {
+	if (wm == NULL || win == NULL || win->swc == NULL ||
+	    win->node == NULL) {
 		return;
 	}
 	syro_anim_cancel(wm);
 	if (wm->drag_mode != SYRO_DRAG_NONE) {
 		end_active_drag(wm);
 	}
+	if (win->node->is_fullscreen) {
+		exit_fullscreen_window(wm, win);
+	}
+	win->node->has_saved_pre_max = false;
 	wm->drag_mode = SYRO_DRAG_RESIZE;
 	wm->drag_win = win;
 	sync_decor_title_visibility(wm, win);
@@ -442,6 +638,11 @@ syro_view_resize_focused_by(struct syro_wm *wm, int32_t dw, int32_t dh)
 	if (win == NULL || win->swc == NULL) {
 		return;
 	}
+
+	if (node->is_fullscreen) {
+		exit_fullscreen_window(wm, win);
+	}
+	node->has_saved_pre_max = false;
 
 	if (swc_window_get_geometry(win->swc, &geom) &&
 	    geom.width > 0 && geom.height > 0) {
@@ -493,6 +694,7 @@ syro_view_cleanup_all(struct syro_wm *wm)
 		free(node->wm_handle);
 		node->wm_handle = NULL;
 	}
+	arm_drag_timer(wm, 0);
 	wm->drag_mode = SYRO_DRAG_NONE;
 	wm->drag_win = NULL;
 	wm->left_btn_forwarded = false;
@@ -556,4 +758,179 @@ syro_view_cycle_focus(struct syro_wm *wm, bool forward)
 	} else {
 		syro_anim_cancel(wm);
 	}
+}
+
+void
+syro_view_focus_direction(struct syro_wm *wm, enum syro_direction dir)
+{
+	struct syro_win_node *target;
+	struct syro_win *target_win;
+
+	if (wm == NULL) {
+		return;
+	}
+
+	if (wm->drag_mode != SYRO_DRAG_NONE) {
+		end_active_drag(wm);
+	}
+
+	syro_view_sync_all_sizes(wm);
+	target = syro_spatial_find_neighbor(&wm->model, &wm->canvas, dir);
+	if (target == NULL || target->wm_handle == NULL) {
+		return;
+	}
+
+	target_win = target->wm_handle;
+	syro_view_focus_and_raise(wm, target_win);
+
+	if (!syro_wm_model_is_fully_on_screen(target, &wm->canvas)) {
+		struct syro_rect rect = syro_wm_model_outer_rect(target);
+		double tx = wm->canvas.cam_x;
+		double ty = wm->canvas.cam_y;
+
+		syro_canvas_center_on_rect(&wm->canvas, rect, &tx, &ty);
+		syro_anim_jump_to(wm, tx, ty);
+	} else {
+		syro_anim_cancel(wm);
+	}
+}
+
+void
+syro_view_arrange_focused(struct syro_wm *wm, enum syro_arrange_action action)
+{
+	struct syro_win_node *node;
+	struct syro_win *win;
+	struct syro_content_rect rect;
+	int32_t sx = 0;
+	int32_t sy = 0;
+	bool ok;
+
+	if (wm == NULL || wm->model.focused == NULL) {
+		return;
+	}
+
+	node = wm->model.focused;
+	win = node->wm_handle;
+	if (win == NULL || win->swc == NULL) {
+		return;
+	}
+
+	if (wm->drag_mode != SYRO_DRAG_NONE) {
+		end_active_drag(wm);
+	}
+	syro_anim_cancel(wm);
+	syro_view_sync_all_sizes(wm);
+
+	if (node->is_fullscreen) {
+		exit_fullscreen_window(wm, win);
+	}
+
+	if (action == SYRO_ARRANGE_MAXIMIZE) {
+		ok = syro_spatial_toggle_maximize(&wm->canvas, node,
+		                                  SYRO_MIN_WIN_W,
+		                                  SYRO_MIN_WIN_H, &rect);
+	} else {
+		node->has_saved_pre_max = false;
+		ok = syro_spatial_compute_arrange(&wm->canvas, node, action,
+		                                  SYRO_MIN_WIN_W,
+		                                  SYRO_MIN_WIN_H, &rect);
+	}
+	if (!ok) {
+		return;
+	}
+
+	node->wx = rect.wx;
+	node->wy = rect.wy;
+	node->width = rect.width;
+	node->height = rect.height;
+
+	swc_window_set_size(win->swc, rect.width, rect.height);
+	syro_canvas_world_to_screen(&wm->canvas, node->wx, node->wy, &sx, &sy);
+	swc_window_set_position(win->swc, sx, sy);
+	sync_decor_title_visibility(wm, win);
+}
+
+void
+syro_view_toggle_fullscreen(struct syro_wm *wm)
+{
+	struct syro_win_node *node;
+	struct syro_win *win;
+
+	if (wm == NULL || wm->model.focused == NULL ||
+	    wm->primary_screen == NULL || wm->primary_screen->swc == NULL) {
+		return;
+	}
+
+	node = wm->model.focused;
+	win = node->wm_handle;
+	if (win == NULL || win->swc == NULL) {
+		return;
+	}
+
+	if (wm->drag_mode != SYRO_DRAG_NONE) {
+		end_active_drag(wm);
+	}
+	syro_anim_cancel(wm);
+	syro_view_sync_all_sizes(wm);
+
+	if (node->is_fullscreen) {
+		exit_fullscreen_window(wm, win);
+		return;
+	}
+
+	node->saved_pre_fs_rect.x = node->wx;
+	node->saved_pre_fs_rect.y = node->wy;
+	node->saved_pre_fs_rect.width = (double)node->width;
+	node->saved_pre_fs_rect.height = (double)node->height;
+	node->is_fullscreen = true;
+
+	node->wx = wm->canvas.cam_x;
+	node->wy = wm->canvas.cam_y;
+	node->width = wm->canvas.view_w;
+	node->height = wm->canvas.view_h;
+
+	win->title_text_enabled = false;
+	swc_window_set_decor(win->swc, NULL);
+	swc_window_set_fullscreen(win->swc, wm->primary_screen->swc);
+}
+
+void
+syro_view_move_focused_by(struct syro_wm *wm, double dx, double dy)
+{
+	struct syro_win_node *node;
+	struct syro_win *win;
+	struct syro_snap_result snap;
+	int32_t sx = 0;
+	int32_t sy = 0;
+
+	if (wm == NULL || wm->model.focused == NULL) {
+		return;
+	}
+
+	node = wm->model.focused;
+	win = node->wm_handle;
+	if (win == NULL || win->swc == NULL) {
+		return;
+	}
+
+	if (wm->drag_mode != SYRO_DRAG_NONE) {
+		end_active_drag(wm);
+	}
+	syro_anim_cancel(wm);
+	syro_view_sync_all_sizes(wm);
+
+	if (node->is_fullscreen) {
+		exit_fullscreen_window(wm, win);
+	}
+	node->has_saved_pre_max = false;
+
+	snap = syro_spatial_snap_move(&wm->model, &wm->canvas, node,
+	                              node->wx + dx, node->wy + dy,
+	                              SYRO_SNAP_THRESHOLD);
+	node->wx = snap.wx;
+	node->wy = snap.wy;
+
+	syro_canvas_world_to_screen(&wm->canvas, node->wx, node->wy, &sx, &sy);
+	swc_window_set_position(win->swc, sx, sy);
+	sync_decor_title_visibility(wm, win);
 }

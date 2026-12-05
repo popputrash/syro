@@ -8,6 +8,7 @@
 
 #include "core/canvas.h"
 #include "core/physics.h"
+#include "core/spatial.h"
 #include "core/window_model.h"
 
 struct libinput_device;
@@ -23,7 +24,9 @@ struct libinput_device;
 #define SYRO_CASCADE_STEP       36u
 #define SYRO_PAN_SCROLL_SCALE   1.5
 #define SYRO_PAN_KEY_STEP       120.0
+#define SYRO_MOVE_KEY_STEP      60.0
 #define SYRO_KEY_RESIZE_STEP    40
+#define SYRO_SNAP_THRESHOLD     16.0
 #define SYRO_SCROLL_LATCH_MS    150u
 #define SYRO_ANIM_FRAME_MS      8
 #define SYRO_SCROLL_RELEASE_MS  90
@@ -58,9 +61,15 @@ struct syro_wm {
 	struct syro_canvas canvas;
 	struct syro_physics physics;
 	struct syro_window_model model;
+	struct syro_bookmarks bookmarks;
 	struct syro_scroll_latch scroll_latch;
 	enum syro_drag_mode drag_mode;
 	struct syro_win *drag_win;
+	struct wl_event_source *drag_timer;
+	double drag_grab_offset_x;
+	double drag_grab_offset_y;
+	int32_t drag_last_px;
+	int32_t drag_last_py;
 	bool left_btn_forwarded;
 	uint8_t client_scroll_axes;
 	bool shutting_down;
@@ -71,6 +80,12 @@ struct syro_wm {
 	struct wl_event_source *sigterm_src;
 	struct wl_event_source *sigchld_src;
 };
+
+/** Initialize view subsystem timers (disarmed on-demand drag timer). */
+bool syro_view_init(struct syro_wm *wm);
+
+/** Destroy view subsystem timers prior to compositor teardown. */
+void syro_view_finalize(struct syro_wm *wm);
 
 /** Return the default outward decoration extents used for new windows. */
 struct syro_decor_extents syro_view_default_decor_extents(void);
@@ -114,6 +129,19 @@ void syro_view_cleanup_all(struct syro_wm *wm);
 
 /** Cycle focus forward/backward through windows and center if off-screen. */
 void syro_view_cycle_focus(struct syro_wm *wm, bool forward);
+
+/** Focus the best 2D spatial neighbor in dir and center if off-screen. */
+void syro_view_focus_direction(struct syro_wm *wm, enum syro_direction dir);
+
+/** Quick-arrange the focused window relative to the current viewport. */
+void syro_view_arrange_focused(struct syro_wm *wm,
+                               enum syro_arrange_action action);
+
+/** Toggle fullscreen mode on the focused window using primary screen. */
+void syro_view_toggle_fullscreen(struct syro_wm *wm);
+
+/** Move the focused window by world-space deltas with magnetic snapping. */
+void syro_view_move_focused_by(struct syro_wm *wm, double dx, double dy);
 
 /** Initialize physics simulation and disarmed on-demand animation timer. */
 bool syro_anim_init(struct syro_wm *wm);

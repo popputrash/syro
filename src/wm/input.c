@@ -192,12 +192,218 @@ static void
 handle_origin(void *data, uint32_t time, uint32_t value, uint32_t state)
 {
 	struct syro_wm *wm = data;
+	double tx = 0.0;
+	double ty = 0.0;
 
 	(void)time;
 	(void)value;
 
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED &&
+	    syro_bookmarks_get(&wm->bookmarks, 0, &tx, &ty, NULL)) {
+		syro_anim_jump_to(wm, tx, ty);
+	}
+}
+
+static void
+handle_bookmark_goto(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	struct syro_wm *wm = data;
+	double tx = 0.0;
+	double ty = 0.0;
+
+	(void)time;
+
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || value < XKB_KEY_1 ||
+	    value > XKB_KEY_9) {
+		return;
+	}
+	if (syro_bookmarks_get(&wm->bookmarks, (unsigned int)(value - XKB_KEY_0),
+	                       &tx, &ty, NULL)) {
+		syro_anim_jump_to(wm, tx, ty);
+	}
+}
+
+static void
+handle_bookmark_save(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	struct syro_wm *wm = data;
+
+	(void)time;
+
+	if (state != WL_KEYBOARD_KEY_STATE_PRESSED || value < XKB_KEY_1 ||
+	    value > XKB_KEY_9) {
+		return;
+	}
+	(void)syro_bookmarks_save(&wm->bookmarks,
+	                          (unsigned int)(value - XKB_KEY_0),
+	                          wm->canvas.cam_x, wm->canvas.cam_y,
+	                          wm->canvas.zoom);
+}
+
+static void
+handle_focus_left(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-		syro_anim_jump_to(wm, 0.0, 0.0);
+		syro_view_focus_direction(data, SYRO_DIR_LEFT);
+	}
+}
+
+static void
+handle_focus_right(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_focus_direction(data, SYRO_DIR_RIGHT);
+	}
+}
+
+static void
+handle_focus_up(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_focus_direction(data, SYRO_DIR_UP);
+	}
+}
+
+static void
+handle_focus_down(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_focus_direction(data, SYRO_DIR_DOWN);
+	}
+}
+
+static void
+handle_arrange_center(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_arrange_focused(data, SYRO_ARRANGE_CENTER);
+	}
+}
+
+static void
+handle_arrange_maximize(void *data, uint32_t time, uint32_t value,
+                        uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_arrange_focused(data, SYRO_ARRANGE_MAXIMIZE);
+	}
+}
+
+static void
+handle_arrange_left(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_arrange_focused(data, SYRO_ARRANGE_LEFT_HALF);
+	}
+}
+
+static void
+handle_arrange_right(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_arrange_focused(data, SYRO_ARRANGE_RIGHT_HALF);
+	}
+}
+
+static void
+handle_arrange_top(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_arrange_focused(data, SYRO_ARRANGE_TOP_HALF);
+	}
+}
+
+static void
+handle_arrange_bottom(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_arrange_focused(data, SYRO_ARRANGE_BOTTOM_HALF);
+	}
+}
+
+static void
+handle_toggle_fullscreen(void *data, uint32_t time, uint32_t value,
+                         uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_toggle_fullscreen(data);
+	}
+}
+
+static void
+handle_move_left(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_move_focused_by(data, -SYRO_MOVE_KEY_STEP, 0.0);
+	}
+}
+
+static void
+handle_move_right(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_move_focused_by(data, SYRO_MOVE_KEY_STEP, 0.0);
+	}
+}
+
+static void
+handle_move_up(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_move_focused_by(data, 0.0, -SYRO_MOVE_KEY_STEP);
+	}
+}
+
+static void
+handle_move_down(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_move_focused_by(data, 0.0, SYRO_MOVE_KEY_STEP);
 	}
 }
 
@@ -530,10 +736,84 @@ syro_input_register_bindings(struct syro_wm *wm)
 		 handle_quit, "Logo+Shift+e"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_0, handle_origin,
 		 "Logo+0"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_1, handle_bookmark_goto,
+		 "Logo+1"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_2, handle_bookmark_goto,
+		 "Logo+2"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_3, handle_bookmark_goto,
+		 "Logo+3"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_4, handle_bookmark_goto,
+		 "Logo+4"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_5, handle_bookmark_goto,
+		 "Logo+5"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_6, handle_bookmark_goto,
+		 "Logo+6"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_7, handle_bookmark_goto,
+		 "Logo+7"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_8, handle_bookmark_goto,
+		 "Logo+8"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_9, handle_bookmark_goto,
+		 "Logo+9"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_1,
+		 handle_bookmark_save, "Logo+Shift+1"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_2,
+		 handle_bookmark_save, "Logo+Shift+2"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_3,
+		 handle_bookmark_save, "Logo+Shift+3"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_4,
+		 handle_bookmark_save, "Logo+Shift+4"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_5,
+		 handle_bookmark_save, "Logo+Shift+5"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_6,
+		 handle_bookmark_save, "Logo+Shift+6"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_7,
+		 handle_bookmark_save, "Logo+Shift+7"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_8,
+		 handle_bookmark_save, "Logo+Shift+8"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_9,
+		 handle_bookmark_save, "Logo+Shift+9"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_Tab, handle_cycle_next,
 		 "Logo+Tab"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_Tab,
 		 handle_cycle_prev, "Logo+Shift+Tab"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_Left,
+		 handle_focus_left, "Logo+Left"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_h, handle_focus_left,
+		 "Logo+h"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_Right,
+		 handle_focus_right, "Logo+Right"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_l, handle_focus_right,
+		 "Logo+l"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_Up, handle_focus_up,
+		 "Logo+Up"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_k, handle_focus_up,
+		 "Logo+k"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_Down,
+		 handle_focus_down, "Logo+Down"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_j, handle_focus_down,
+		 "Logo+j"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_c,
+		 handle_arrange_center, "Logo+c"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_m,
+		 handle_arrange_maximize, "Logo+m"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_f,
+		 handle_toggle_fullscreen, "Logo+f"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_Left,
+		 handle_arrange_left, "Logo+Shift+Left"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_h,
+		 handle_arrange_left, "Logo+Shift+h"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_Right,
+		 handle_arrange_right, "Logo+Shift+Right"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_l,
+		 handle_arrange_right, "Logo+Shift+l"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_Up,
+		 handle_arrange_top, "Logo+Shift+Up"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_k,
+		 handle_arrange_top, "Logo+Shift+k"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_Down,
+		 handle_arrange_bottom, "Logo+Shift+Down"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_j,
+		 handle_arrange_bottom, "Logo+Shift+j"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_CTRL, XKB_KEY_Left,
 		 handle_pan_left, "Logo+Ctrl+Left"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_CTRL, XKB_KEY_h,
@@ -552,12 +832,44 @@ syro_input_register_bindings(struct syro_wm *wm)
 		 handle_pan_down, "Logo+Ctrl+j"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_ALT, XKB_KEY_Left,
 		 handle_resize_narrow, "Logo+Alt+Left"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_ALT, XKB_KEY_h,
+		 handle_resize_narrow, "Logo+Alt+h"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_ALT, XKB_KEY_Right,
 		 handle_resize_widen, "Logo+Alt+Right"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_ALT, XKB_KEY_l,
+		 handle_resize_widen, "Logo+Alt+l"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_ALT, XKB_KEY_Up,
 		 handle_resize_shorten, "Logo+Alt+Up"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_ALT, XKB_KEY_k,
+		 handle_resize_shorten, "Logo+Alt+k"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_ALT, XKB_KEY_Down,
 		 handle_resize_tall, "Logo+Alt+Down"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_ALT, XKB_KEY_j,
+		 handle_resize_tall, "Logo+Alt+j"},
+		{SWC_BINDING_KEY,
+		 SWC_MOD_LOGO | SWC_MOD_ALT | SWC_MOD_SHIFT, XKB_KEY_Left,
+		 handle_move_left, "Logo+Alt+Shift+Left"},
+		{SWC_BINDING_KEY,
+		 SWC_MOD_LOGO | SWC_MOD_ALT | SWC_MOD_SHIFT, XKB_KEY_h,
+		 handle_move_left, "Logo+Alt+Shift+h"},
+		{SWC_BINDING_KEY,
+		 SWC_MOD_LOGO | SWC_MOD_ALT | SWC_MOD_SHIFT, XKB_KEY_Right,
+		 handle_move_right, "Logo+Alt+Shift+Right"},
+		{SWC_BINDING_KEY,
+		 SWC_MOD_LOGO | SWC_MOD_ALT | SWC_MOD_SHIFT, XKB_KEY_l,
+		 handle_move_right, "Logo+Alt+Shift+l"},
+		{SWC_BINDING_KEY,
+		 SWC_MOD_LOGO | SWC_MOD_ALT | SWC_MOD_SHIFT, XKB_KEY_Up,
+		 handle_move_up, "Logo+Alt+Shift+Up"},
+		{SWC_BINDING_KEY,
+		 SWC_MOD_LOGO | SWC_MOD_ALT | SWC_MOD_SHIFT, XKB_KEY_k,
+		 handle_move_up, "Logo+Alt+Shift+k"},
+		{SWC_BINDING_KEY,
+		 SWC_MOD_LOGO | SWC_MOD_ALT | SWC_MOD_SHIFT, XKB_KEY_Down,
+		 handle_move_down, "Logo+Alt+Shift+Down"},
+		{SWC_BINDING_KEY,
+		 SWC_MOD_LOGO | SWC_MOD_ALT | SWC_MOD_SHIFT, XKB_KEY_j,
+		 handle_move_down, "Logo+Alt+Shift+j"},
 		{SWC_BINDING_BUTTON, 0, BTN_LEFT, handle_btn_left_unmodified,
 		 "Left-click"},
 		{SWC_BINDING_BUTTON, SWC_MOD_LOGO, BTN_LEFT,

@@ -16,27 +16,32 @@ print_usage(const char *prog)
 {
 	printf("Usage: %s [options]\n"
 	       "\n"
-	       "Minimal infinite-canvas Wayland window manager (Milestone 2).\n"
+	       "Minimal infinite-canvas Wayland window manager (Milestone 3).\n"
 	       "Must be launched on a TTY via swc-launch.\n"
 	       "\n"
 	       "Options:\n"
-	       "  -h, --help                Show this help and exit\n"
-	       "  -v, --version             Show version and exit\n"
+	       "  -h, --help                     Show this help and exit\n"
+	       "  -v, --version                  Show version and exit\n"
 	       "\n"
 	       "Default bindings:\n"
-	       "  Logo + Return             Spawn terminal\n"
-	       "  Logo + q                  Close focused window\n"
-	       "  Logo + Shift + e          Quit compositor\n"
-	       "  Logo + Tab / Shift + Tab  Cycle windows (eased jump if off-screen)\n"
-	       "  Logo + 0                  Eased jump to canvas origin (0, 0)\n"
-	       "  Logo + Ctrl + Arrows/HJKL Pan canvas\n"
-	       "  Logo + Alt + Arrows       Resize focused window\n"
-	       "  Logo + 2-finger scroll    Pan canvas anywhere\n"
-	       "  2-finger scroll           Pan on empty canvas, scroll in windows\n"
-	       "  Left-click                Focus, raise, or drag titlebar\n"
-	       "  Logo + Left-Drag          Move window\n"
-	       "  Logo + Shift + Left-Drag  Resize window\n"
-	       "  Logo + Right-Drag         Resize window\n",
+	       "  Logo + Return                  Spawn terminal\n"
+	       "  Logo + q                       Close focused window\n"
+	       "  Logo + Shift + e               Quit compositor\n"
+	       "  Logo + Tab / Shift + Tab       Cycle windows (eased jump if off-screen)\n"
+	       "  Logo + Arrows/HJKL             2D directional focus (eased jump if off-screen)\n"
+	       "  Logo + 1..9 / Shift + 1..9     Jump to / save spatial bookmark\n"
+	       "  Logo + 0                       Eased jump to canvas origin (0, 0)\n"
+	       "  Logo + c / m / f               Center / toggle maximize / toggle fullscreen\n"
+	       "  Logo + Shift + Arrows/HJKL     Snap focused window to viewport half\n"
+	       "  Logo + Ctrl + Arrows/HJKL      Pan canvas\n"
+	       "  Logo + Alt + Arrows/HJKL       Resize focused window\n"
+	       "  Logo + Alt+Shift + Arrows/HJKL Move focused window (magnetic snap)\n"
+	       "  Logo + 2-finger scroll         Pan canvas anywhere\n"
+	       "  2-finger scroll                Pan on empty canvas, scroll in windows\n"
+	       "  Left-click                     Focus, raise, or drag titlebar\n"
+	       "  Logo + Left-Drag               Move window (live magnetic snap)\n"
+	       "  Logo + Shift + Left-Drag       Resize window\n"
+	       "  Logo + Right-Drag              Resize window\n",
 	       prog);
 }
 
@@ -245,6 +250,7 @@ main(int argc, char *argv[])
 	wl_list_init(&wm.screens);
 	syro_canvas_init(&wm.canvas, 1920, 1080);
 	syro_wm_model_init(&wm.model, SYRO_CASCADE_STEP);
+	syro_bookmarks_init(&wm.bookmarks);
 	syro_scroll_latch_init(&wm.scroll_latch, SYRO_SCROLL_LATCH_MS);
 
 	wm.display = wl_display_create();
@@ -270,6 +276,9 @@ main(int argc, char *argv[])
 	}
 
 	if (!syro_anim_init(&wm)) {
+		goto out;
+	}
+	if (!syro_view_init(&wm)) {
 		goto out;
 	}
 
@@ -302,6 +311,7 @@ main(int argc, char *argv[])
 out:
 	wm.shutting_down = true;
 	syro_anim_finalize(&wm);
+	syro_view_finalize(&wm);
 	if (wm.sigint_src != NULL) {
 		wl_event_source_remove(wm.sigint_src);
 	}
