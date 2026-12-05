@@ -10,6 +10,17 @@
 #define SYRO_CASCADE_SLOTS 6
 #define SYRO_TOP_MARGIN_PX 8.0
 
+static struct syro_decor_extents
+effective_decor(const struct syro_win_node *node)
+{
+	struct syro_decor_extents zero = {0, 0, 0, 0};
+
+	if (node == NULL || node->is_fullscreen) {
+		return zero;
+	}
+	return node->decor;
+}
+
 static bool
 model_contains(const struct syro_window_model *model,
                const struct syro_win_node *node)
@@ -321,12 +332,14 @@ syro_wm_model_hit_test(const struct syro_window_model *model,
 			return (struct syro_hit_result){node, SYRO_HIT_CONTENT};
 		}
 
-		ox0 = cx0 - (int64_t)node->decor.left;
-		ox1 = cx1 + (int64_t)node->decor.right;
-		oy0 = cy0 - (int64_t)node->decor.top;
-		oy1 = cy1 + (int64_t)node->decor.bottom;
+		struct syro_decor_extents dec = effective_decor(node);
 
-		if (node->decor.top > 0 && px >= ox0 && px < ox1 &&
+		ox0 = cx0 - (int64_t)dec.left;
+		ox1 = cx1 + (int64_t)dec.right;
+		oy0 = cy0 - (int64_t)dec.top;
+		oy1 = cy1 + (int64_t)dec.bottom;
+
+		if (dec.top > 0 && px >= ox0 && px < ox1 &&
 		    py >= oy0 && py < cy0) {
 			return (struct syro_hit_result){node,
 			                                SYRO_HIT_TITLEBAR};
@@ -367,14 +380,14 @@ syro_wm_model_is_on_screen(const struct syro_win_node *node,
 		return false;
 	}
 
+	struct syro_decor_extents dec = effective_decor(node);
+
 	syro_canvas_world_to_screen(canvas, node->wx, node->wy, &win_sx,
 	                            &win_sy);
-	ox0 = (int64_t)win_sx - (int64_t)node->decor.left;
-	oy0 = (int64_t)win_sy - (int64_t)node->decor.top;
-	ox1 = (int64_t)win_sx + (int64_t)node->width +
-	      (int64_t)node->decor.right;
-	oy1 = (int64_t)win_sy + (int64_t)node->height +
-	      (int64_t)node->decor.bottom;
+	ox0 = (int64_t)win_sx - (int64_t)dec.left;
+	oy0 = (int64_t)win_sy - (int64_t)dec.top;
+	ox1 = (int64_t)win_sx + (int64_t)node->width + (int64_t)dec.right;
+	oy1 = (int64_t)win_sy + (int64_t)node->height + (int64_t)dec.bottom;
 
 	return ox1 > sx_min && ox0 < sx_max && oy1 > sy_min && oy0 < sy_max;
 }
@@ -392,7 +405,9 @@ syro_wm_model_title_fits_viewport(const struct syro_win_node *node,
 	int64_t y0;
 	int64_t y1;
 
-	if (node == NULL || canvas == NULL || node->decor.top == 0 ||
+	struct syro_decor_extents dec = effective_decor(node);
+
+	if (node == NULL || canvas == NULL || dec.top == 0 ||
 	    canvas->view_w == 0 || canvas->view_h == 0) {
 		return false;
 	}
@@ -401,9 +416,9 @@ syro_wm_model_title_fits_viewport(const struct syro_win_node *node,
 	                            &win_sy);
 	est_w = node->width > 0 ? node->width : SYRO_DEFAULT_SPAWN_W;
 
-	x0 = (int64_t)win_sx - (int64_t)node->decor.left;
-	x1 = (int64_t)win_sx + (int64_t)est_w + (int64_t)node->decor.right;
-	y0 = (int64_t)win_sy - (int64_t)node->decor.top;
+	x0 = (int64_t)win_sx - (int64_t)dec.left;
+	x1 = (int64_t)win_sx + (int64_t)est_w + (int64_t)dec.right;
+	y0 = (int64_t)win_sy - (int64_t)dec.top;
 	y1 = (int64_t)win_sy;
 
 	return x0 >= pad && x1 <= (int64_t)canvas->view_w - pad &&
@@ -455,19 +470,20 @@ syro_wm_model_outer_rect(const struct syro_win_node *node)
 	uint32_t h;
 	struct syro_rect r = {0.0, 0.0, 0.0, 0.0};
 
+	struct syro_decor_extents dec;
+
 	if (node == NULL) {
 		return r;
 	}
 
+	dec = effective_decor(node);
 	w = node->width > 0 ? node->width : SYRO_DEFAULT_SPAWN_W;
 	h = node->height > 0 ? node->height : SYRO_DEFAULT_SPAWN_H;
 
-	r.x = node->wx - (double)node->decor.left;
-	r.y = node->wy - (double)node->decor.top;
-	r.width = (double)w + (double)node->decor.left +
-	          (double)node->decor.right;
-	r.height = (double)h + (double)node->decor.top +
-	           (double)node->decor.bottom;
+	r.x = node->wx - (double)dec.left;
+	r.y = node->wy - (double)dec.top;
+	r.width = (double)w + (double)dec.left + (double)dec.right;
+	r.height = (double)h + (double)dec.top + (double)dec.bottom;
 	return r;
 }
 
@@ -484,20 +500,23 @@ syro_wm_model_is_fully_on_screen(const struct syro_win_node *node,
 	int64_t ox1;
 	int64_t oy1;
 
+	struct syro_decor_extents dec;
+
 	if (node == NULL || canvas == NULL || canvas->view_w == 0 ||
 	    canvas->view_h == 0) {
 		return false;
 	}
 
+	dec = effective_decor(node);
 	syro_canvas_world_to_screen(canvas, node->wx, node->wy, &win_sx,
 	                            &win_sy);
 	est_w = node->width > 0 ? node->width : SYRO_DEFAULT_SPAWN_W;
 	est_h = node->height > 0 ? node->height : SYRO_DEFAULT_SPAWN_H;
 
-	ox0 = (int64_t)win_sx - (int64_t)node->decor.left;
-	oy0 = (int64_t)win_sy - (int64_t)node->decor.top;
-	ox1 = (int64_t)win_sx + (int64_t)est_w + (int64_t)node->decor.right;
-	oy1 = (int64_t)win_sy + (int64_t)est_h + (int64_t)node->decor.bottom;
+	ox0 = (int64_t)win_sx - (int64_t)dec.left;
+	oy0 = (int64_t)win_sy - (int64_t)dec.top;
+	ox1 = (int64_t)win_sx + (int64_t)est_w + (int64_t)dec.right;
+	oy1 = (int64_t)win_sy + (int64_t)est_h + (int64_t)dec.bottom;
 
 	return ox0 >= 0 && oy0 >= 0 && ox1 <= (int64_t)canvas->view_w &&
 	       oy1 <= (int64_t)canvas->view_h;

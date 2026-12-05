@@ -20,6 +20,7 @@ typedef int (*test_fn)(void);
 
 void run_canvas_tests(int *tests_run, int *tests_failed);
 void run_physics_tests(int *tests_run, int *tests_failed);
+void run_spatial_tests(int *tests_run, int *tests_failed);
 void run_window_model_tests(int *tests_run, int *tests_failed);
 
 static int
@@ -53,6 +54,7 @@ main(void)
 	run_test("core_version", test_core_version);
 	run_canvas_tests(&tests_run, &tests_failed);
 	run_physics_tests(&tests_run, &tests_failed);
+	run_spatial_tests(&tests_run, &tests_failed);
 	run_window_model_tests(&tests_run, &tests_failed);
 	printf("Tests run: %d, failed: %d\n", tests_run, tests_failed);
 	return tests_failed == 0 ? 0 : 1;

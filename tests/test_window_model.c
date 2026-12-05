@@ -583,6 +583,42 @@ test_wm_cycle_and_visibility(void)
 	return 0;
 }
 
+static int
+test_wm_fullscreen_effective_decor(void)
+{
+	struct syro_canvas c;
+	struct syro_window_model m;
+	struct syro_decor_extents d = {24, 2, 2, 2};
+	struct syro_win_node *n;
+	struct syro_rect r;
+	struct syro_hit_result hit;
+	int h = 1;
+
+	syro_canvas_init(&c, 1920, 1080);
+	syro_wm_model_init(&m, 32);
+
+	n = syro_wm_model_add(&m, &h, 0.0, 0.0, 1920, 1080, d);
+	ASSERT(n != NULL);
+	n->is_fullscreen = true;
+
+	r = syro_wm_model_outer_rect(n);
+	ASSERT_NEAR(r.x, 0.0, 1e-9);
+	ASSERT_NEAR(r.y, 0.0, 1e-9);
+	ASSERT_NEAR(r.width, 1920.0, 1e-9);
+	ASSERT_NEAR(r.height, 1080.0, 1e-9);
+
+	ASSERT(syro_wm_model_is_fully_on_screen(n, &c));
+	ASSERT(!syro_wm_model_title_fits_viewport(n, &c));
+
+	hit = syro_wm_model_hit_test(&m, &c, 10, 10);
+	ASSERT(hit.node == n && hit.part == SYRO_HIT_CONTENT);
+	hit = syro_wm_model_hit_test(&m, &c, 10, -5);
+	ASSERT(hit.node == NULL && hit.part == SYRO_HIT_NONE);
+
+	syro_wm_model_destroy(&m);
+	return 0;
+}
+
 void
 run_window_model_tests(int *tests_run, int *tests_failed)
 {
@@ -603,4 +639,7 @@ run_window_model_tests(int *tests_run, int *tests_failed)
 	            tests_run, tests_failed);
 	run_wm_test("wm_cycle_and_visibility", test_wm_cycle_and_visibility,
 	            tests_run, tests_failed);
+	run_wm_test("wm_fullscreen_effective_decor",
+	            test_wm_fullscreen_effective_decor, tests_run,
+	            tests_failed);
 }

@@ -23,6 +23,10 @@ struct syro_win_node {
 	uint32_t width;
 	uint32_t height;
 	struct syro_decor_extents decor;
+	bool has_saved_pre_max;
+	struct syro_rect saved_pre_max_rect;
+	bool is_fullscreen;
+	struct syro_rect saved_pre_fs_rect;
 	void *wm_handle;
 	struct syro_win_node *prev;
 	struct syro_win_node *next;
