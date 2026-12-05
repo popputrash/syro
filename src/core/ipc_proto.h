@@ -31,6 +31,7 @@ enum syro_ipc_cmd_type {
 	SYRO_IPC_CMD_QUERY_CAMERA,
 	SYRO_IPC_CMD_QUERY_WINDOWS,
 	SYRO_IPC_CMD_QUERY_BOOKMARKS,
+	SYRO_IPC_CMD_SUBSCRIBE_CAMERA,
 	SYRO_IPC_CMD_SPAWN,
 	SYRO_IPC_CMD_RELOAD,
 	SYRO_IPC_CMD_QUIT,
@@ -70,6 +71,17 @@ int syro_ipc_format_ok(char *buf, size_t size, const char *payload);
 
 /** Format an `err <reason>\n` response into buf. */
 int syro_ipc_format_err(char *buf, size_t size, const char *reason);
+
+/** Format a camera state event line `camera x=... y=... zoom=... view=WxH overview=0|1\n`. */
+int syro_ipc_format_camera_event(char *buf, size_t size, double cam_x,
+                                 double cam_y, double zoom, uint32_t view_w,
+                                 uint32_t view_h, bool overview_active);
+
+/** Parse a `camera ...` event or `ok x=...` camera query line. */
+bool syro_ipc_parse_camera_event(const char *line, double *out_cam_x,
+                                 double *out_cam_y, double *out_zoom,
+                                 uint32_t *out_view_w, uint32_t *out_view_h,
+                                 bool *out_overview);
 
 /**
  * Compute default Unix socket path `$XDG_RUNTIME_DIR/syro-<WAYLAND_DISPLAY>.sock`

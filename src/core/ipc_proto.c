@@ -368,6 +368,15 @@ syro_ipc_parse_command(const char *line, struct syro_ipc_cmd *out_cmd,
 		return false;
 	}
 
+	if (streq_nocase(toks[0], "subscribe")) {
+		if (ntok == 2 && streq_nocase(toks[1], "camera")) {
+			out_cmd->type = SYRO_IPC_CMD_SUBSCRIBE_CAMERA;
+			return true;
+		}
+		set_err(err_buf, err_size, "usage: subscribe camera");
+		return false;
+	}
+
 	if (streq_nocase(toks[0], "reload")) {
 		if (ntok != 1) {
 			set_err(err_buf, err_size, "usage: reload");
@@ -412,6 +421,80 @@ syro_ipc_format_err(char *buf, size_t size, const char *reason)
 		return snprintf(buf, size, "err %s\n", reason);
 	}
 	return snprintf(buf, size, "err unknown\n");
+}
+
+int
+syro_ipc_format_camera_event(char *buf, size_t size, double cam_x,
+                             double cam_y, double zoom, uint32_t view_w,
+                             uint32_t view_h, bool overview_active)
+{
+	if (buf == NULL || size == 0) {
+		return -1;
+	}
+	return snprintf(buf, size,
+	                "camera x=%.2f y=%.2f zoom=%.4f view=%ux%u overview=%d\n",
+	                cam_x, cam_y, zoom, view_w, view_h,
+	                overview_active ? 1 : 0);
+}
+
+bool
+syro_ipc_parse_camera_event(const char *line, double *out_cam_x,
+                            double *out_cam_y, double *out_zoom,
+                            uint32_t *out_view_w, uint32_t *out_view_h,
+                            bool *out_overview)
+{
+	double x = 0.0;
+	double y = 0.0;
+	double z = 1.0;
+	unsigned int vw = 0;
+	unsigned int vh = 0;
+	int ov = 0;
+	const char *p;
+
+	if (line == NULL) {
+		return false;
+	}
+
+	p = line;
+	while (*p != '\0' && isspace((unsigned char)*p)) {
+		p++;
+	}
+	if (strncmp(p, "camera ", 7) == 0) {
+		p += 7;
+	} else if (strncmp(p, "ok ", 3) == 0) {
+		p += 3;
+	} else {
+		return false;
+	}
+
+	if (sscanf(p, "x=%lf y=%lf zoom=%lf view=%ux%u overview=%d", &x, &y, &z,
+	           &vw, &vh, &ov) != 6) {
+		return false;
+	}
+	if (!isfinite(x) || !isfinite(y) || !isfinite(z) || z <= 0.0 ||
+	    vw == 0 || vh == 0) {
+		return false;
+	}
+
+	if (out_cam_x != NULL) {
+		*out_cam_x = x;
+	}
+	if (out_cam_y != NULL) {
+		*out_cam_y = y;
+	}
+	if (out_zoom != NULL) {
+		*out_zoom = z;
+	}
+	if (out_view_w != NULL) {
+		*out_view_w = (uint32_t)vw;
+	}
+	if (out_view_h != NULL) {
+		*out_view_h = (uint32_t)vh;
+	}
+	if (out_overview != NULL) {
+		*out_overview = (ov != 0);
+	}
+	return true;
 }
 
 bool

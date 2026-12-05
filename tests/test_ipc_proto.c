@@ -113,6 +113,10 @@ test_ipc_parse_valid_commands(void)
 	                              sizeof(err)));
 	ASSERT(cmd.type == SYRO_IPC_CMD_QUERY_BOOKMARKS);
 
+	ASSERT(syro_ipc_parse_command("subscribe camera", &cmd, err,
+	                              sizeof(err)));
+	ASSERT(cmd.type == SYRO_IPC_CMD_SUBSCRIBE_CAMERA);
+
 	ASSERT(syro_ipc_parse_command("spawn kitty -e htop\n", &cmd, err,
 	                              sizeof(err)));
 	ASSERT(cmd.type == SYRO_IPC_CMD_SPAWN);
@@ -150,6 +154,8 @@ test_ipc_parse_invalid_and_format(void)
 	                               sizeof(err)));
 	ASSERT(!syro_ipc_parse_command("query everything", &cmd, err,
 	                               sizeof(err)));
+	ASSERT(!syro_ipc_parse_command("subscribe windows", &cmd, err,
+	                               sizeof(err)));
 	ASSERT(!syro_ipc_parse_command("origin extra", &cmd, err, sizeof(err)));
 	ASSERT(!syro_ipc_parse_command("spawn   ", &cmd, err, sizeof(err)));
 
@@ -168,6 +174,39 @@ test_ipc_parse_invalid_and_format(void)
 	ASSERT(!syro_ipc_socket_path("/run", "../escape", buf, sizeof(buf)));
 	ASSERT(!syro_ipc_socket_path("/run", "a/b", buf, sizeof(buf)));
 	ASSERT(!syro_ipc_socket_path("/run", "", buf, sizeof(buf)));
+
+	{
+		double cx = 0.0;
+		double cy = 0.0;
+		double z = 0.0;
+		uint32_t vw = 0;
+		uint32_t vh = 0;
+		bool ov = false;
+
+		ASSERT(syro_ipc_format_camera_event(buf, sizeof(buf), -125.5,
+		                                    320.25, 0.75, 1920, 1080,
+		                                    true) > 0);
+		ASSERT(syro_ipc_parse_camera_event(buf, &cx, &cy, &z, &vw, &vh,
+		                                   &ov));
+		ASSERT_NEAR(cx, -125.5, 1e-6);
+		ASSERT_NEAR(cy, 320.25, 1e-6);
+		ASSERT_NEAR(z, 0.75, 1e-6);
+		ASSERT(vw == 1920 && vh == 1080 && ov);
+
+		ASSERT(syro_ipc_parse_camera_event(
+			"ok x=10.00 y=-20.00 zoom=1.000 view=1280x720 overview=0\n",
+			&cx, &cy, &z, &vw, &vh, &ov));
+		ASSERT_NEAR(cx, 10.0, 1e-6);
+		ASSERT_NEAR(cy, -20.0, 1e-6);
+		ASSERT_NEAR(z, 1.0, 1e-6);
+		ASSERT(vw == 1280 && vh == 720 && !ov);
+
+		ASSERT(!syro_ipc_parse_camera_event("err failed\n", &cx, &cy,
+		                                    &z, &vw, &vh, &ov));
+		ASSERT(!syro_ipc_parse_camera_event(
+			"camera x=0 y=0 zoom=0 view=100x100 overview=0", &cx,
+			&cy, &z, &vw, &vh, &ov));
+	}
 
 	return 0;
 }
