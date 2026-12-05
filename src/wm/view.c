@@ -330,11 +330,13 @@ struct syro_decor_extents
 syro_view_default_decor_extents(const struct syro_wm *wm)
 {
 	uint32_t border = wm != NULL ? wm->cfg.border_width : 2u;
-	uint32_t titlebar = wm != NULL ? wm->cfg.titlebar_height : 24u;
+	uint32_t titlebar = wm != NULL ? wm->cfg.titlebar_height : 28u;
+	uint32_t bottom =
+		(titlebar > 0 && border > 0 && border < 8u) ? 8u : border;
 	struct syro_decor_extents decor = {
 		.top = titlebar > 0 ? titlebar : border,
 		.right = border,
-		.bottom = border,
+		.bottom = bottom,
 		.left = border,
 	};
 	return decor;
@@ -467,13 +469,13 @@ syro_view_apply_decor(struct syro_wm *wm, struct syro_win *win)
 		.title = {
 			.enabled = show_title && wm->cfg.titlebar_height > 0,
 			.edge = SWC_DECOR_EDGE_TOP,
-			.align = SWC_DECOR_ALIGN_START,
+			.align = SWC_DECOR_ALIGN_CENTER,
 			.string = (show_title && wm->cfg.titlebar_height > 0)
 			              ? title
 			              : NULL,
 			.color = active ? wm->cfg.active_title_color
 			                : wm->cfg.inactive_title_color,
-			.padding = 8,
+			.padding = 76,
 			.offset_x = 0,
 			.offset_y = 0,
 			.font = wm->cfg.font[0] != '\0' ? wm->cfg.font : NULL,

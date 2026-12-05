@@ -306,11 +306,11 @@ syro_config_default(struct syro_config *cfg)
 
 	/* [decor] */
 	cfg->border_width = 2;
-	cfg->titlebar_height = 24;
-	cfg->active_color = 0xff4a6fa5u;
-	cfg->inactive_color = 0xff2b303bu;
-	cfg->active_title_color = 0xffffffffu;
-	cfg->inactive_title_color = 0xffa7b0beu;
+	cfg->titlebar_height = 28;
+	cfg->active_color = 0xff2d3038u;
+	cfg->inactive_color = 0xff21242au;
+	cfg->active_title_color = 0xffebeef5u;
+	cfg->inactive_title_color = 0xff787e8cu;
 	snprintf(cfg->font, sizeof(cfg->font),
 	         "Cozette,sans-serif:pixelsize=14:style=Bold");
 

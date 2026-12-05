@@ -6,6 +6,15 @@
 #include <swc.h>
 
 struct syro_wm;
+struct syro_win;
+
+/** Interactive macOS traffic-light button hit in a window titlebar. */
+enum syro_title_button {
+	SYRO_TITLE_BTN_NONE = 0,
+	SYRO_TITLE_BTN_CLOSE,
+	SYRO_TITLE_BTN_CENTER,
+	SYRO_TITLE_BTN_MAXIMIZE,
+};
 
 #define SYRO_VISUAL_DECOR_PART_COUNT 8
 
@@ -48,6 +57,12 @@ bool syro_visual_rebuild_decor(struct syro_wm *wm);
 /** Return the active or inactive swc_decor_parts pointer, or NULL if unavailable. */
 const struct swc_decor_parts *
 syro_visual_decor_parts(const struct syro_wm *wm, bool active);
+
+/** Hit-test macOS traffic-light titlebar buttons at unzoomed compositor coords. */
+enum syro_title_button
+syro_visual_titlebar_button_at(const struct syro_wm *wm,
+                               const struct syro_win *win, int32_t ux,
+                               int32_t uy);
 
 /** Synchronize compositor cursor kind/mode with active drag, overview, or pan state. */
 void syro_visual_sync_cursor(struct syro_wm *wm);
