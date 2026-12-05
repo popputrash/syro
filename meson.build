@@ -25,6 +25,8 @@ syro_core_lib = static_library(
   files(
     'src/core/core.c',
     'src/core/canvas.c',
+    'src/core/config.c',
+    'src/core/ipc_proto.c',
     'src/core/physics.c',
     'src/core/spatial.c',
     'src/core/window_model.c',
@@ -53,6 +55,8 @@ test_exe = executable(
   files(
     'tests/test_main.c',
     'tests/test_canvas.c',
+    'tests/test_config.c',
+    'tests/test_ipc_proto.c',
     'tests/test_physics.c',
     'tests/test_spatial.c',
     'tests/test_window_model.c',

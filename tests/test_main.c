@@ -19,6 +19,8 @@ static int tests_failed = 0;
 typedef int (*test_fn)(void);
 
 void run_canvas_tests(int *tests_run, int *tests_failed);
+void run_config_tests(int *tests_run, int *tests_failed);
+void run_ipc_proto_tests(int *tests_run, int *tests_failed);
 void run_physics_tests(int *tests_run, int *tests_failed);
 void run_spatial_tests(int *tests_run, int *tests_failed);
 void run_window_model_tests(int *tests_run, int *tests_failed);
@@ -53,6 +55,8 @@ main(void)
 	printf("Running syro core tests...\n");
 	run_test("core_version", test_core_version);
 	run_canvas_tests(&tests_run, &tests_failed);
+	run_config_tests(&tests_run, &tests_failed);
+	run_ipc_proto_tests(&tests_run, &tests_failed);
 	run_physics_tests(&tests_run, &tests_failed);
 	run_spatial_tests(&tests_run, &tests_failed);
 	run_window_model_tests(&tests_run, &tests_failed);
