@@ -132,13 +132,13 @@ test_canvas_world_screen_round_trip(void)
 	ASSERT(sx == 1);
 	ASSERT(sy == 1);
 
-	/* Zoomed round trip */
+	/* Compositor-space round trip stays unzoomed even when zoom != 1.0 */
 	c.cam_x = 100.0;
 	c.cam_y = -200.0;
 	c.zoom = 2.0;
 	syro_canvas_world_to_screen(&c, 150.0, -175.0, &sx, &sy);
-	ASSERT(sx == 100);
-	ASSERT(sy == 50);
+	ASSERT(sx == 50);
+	ASSERT(sy == 25);
 	syro_canvas_screen_to_world(&c, sx, sy, &wx, &wy);
 	ASSERT_NEAR(wx, 150.0, 1e-9);
 	ASSERT_NEAR(wy, -175.0, 1e-9);
@@ -147,16 +147,16 @@ test_canvas_world_screen_round_trip(void)
 	sx = -999;
 	sy = -999;
 	syro_canvas_world_to_screen(&c, 110.0, -190.0, &sx, NULL);
-	ASSERT(sx == 20);
+	ASSERT(sx == 10);
 	syro_canvas_world_to_screen(&c, 110.0, -190.0, NULL, &sy);
-	ASSERT(sy == 20);
+	ASSERT(sy == 10);
 
 	wx = -999.0;
 	wy = -999.0;
 	syro_canvas_screen_to_world(&c, 20, 40, &wx, NULL);
-	ASSERT_NEAR(wx, 110.0, 1e-9);
+	ASSERT_NEAR(wx, 120.0, 1e-9);
 	syro_canvas_screen_to_world(&c, 20, 40, NULL, &wy);
-	ASSERT_NEAR(wy, -180.0, 1e-9);
+	ASSERT_NEAR(wy, -160.0, 1e-9);
 
 	syro_canvas_world_to_screen(NULL, 0.0, 0.0, &sx, &sy);
 	syro_canvas_screen_to_world(NULL, 0, 0, &wx, &wy);
@@ -211,11 +211,11 @@ test_canvas_center_on_rect(void)
 	ASSERT(cx_screen == 960);
 	ASSERT(cy_screen == 540);
 
-	/* Zoomed-out centering */
+	/* Zoomed-out centering: neuswc pivots around screen center (960, 540) */
 	c.zoom = 0.5;
 	syro_canvas_center_on_rect(&c, r, &cam_x, &cam_y);
-	ASSERT_NEAR(cam_x, -420.0, 1e-9);
-	ASSERT_NEAR(cam_y, -1680.0, 1e-9);
+	ASSERT_NEAR(cam_x, 540.0, 1e-9);
+	ASSERT_NEAR(cam_y, -1140.0, 1e-9);
 
 	c.cam_x = cam_x;
 	c.cam_y = cam_y;
@@ -305,6 +305,76 @@ test_scroll_latch(void)
 	return 0;
 }
 
+static int
+test_canvas_zoom_and_overview(void)
+{
+	struct syro_canvas c;
+	struct syro_overview_state ov;
+	struct syro_rect bounds = {-1000.0, -500.0, 3000.0, 1500.0};
+	int32_t ux = 0;
+	int32_t uy = 0;
+	double tx = 0.0;
+	double ty = 0.0;
+	double tz = 0.0;
+	uint64_t fid = 0;
+
+	syro_canvas_init(&c, 1920, 1080);
+
+	/* Cursor unprojection at zoom = 1.0 is identity */
+	syro_canvas_cursor_to_compositor(&c, 400, 300, &ux, &uy);
+	ASSERT(ux == 400 && uy == 300);
+
+	/* At zoom = 0.5 around center (960, 540): visual (460, 290) -> (-40, 40) */
+	c.zoom = 0.5;
+	syro_canvas_cursor_to_compositor(&c, 460, 290, &ux, &uy);
+	ASSERT(ux == -40 && uy == 40);
+	/* Screen center stays invariant */
+	syro_canvas_cursor_to_compositor(&c, 960, 540, &ux, &uy);
+	ASSERT(ux == 960 && uy == 540);
+
+	/* Fit bounds with 64px margin: avail 1792x952 -> min(1792/3000, 952/1500) */
+	ASSERT(syro_canvas_fit_bounds(&c, bounds, 64.0, 0.15, &tx, &ty, &tz));
+	/* Bounds center = (500, 250) -> cam = (500 - 960, 250 - 540) = (-460, -290) */
+	ASSERT_NEAR(tx, -460.0, 1e-9);
+	ASSERT_NEAR(ty, -290.0, 1e-9);
+	ASSERT_NEAR(tz, 1792.0 / 3000.0, 1e-9);
+
+	/* Small bounds clamp zoom at 1.0 (never zoom in for overview) */
+	bounds = (struct syro_rect){100.0, 100.0, 400.0, 300.0};
+	ASSERT(syro_canvas_fit_bounds(&c, bounds, 64.0, 0.15, &tx, &ty, &tz));
+	ASSERT_NEAR(tz, 1.0, 1e-9);
+
+	/* Huge bounds clamp at min_zoom */
+	bounds = (struct syro_rect){-50000.0, -50000.0, 100000.0, 100000.0};
+	ASSERT(syro_canvas_fit_bounds(&c, bounds, 64.0, 0.15, &tx, &ty, &tz));
+	ASSERT_NEAR(tz, 0.15, 1e-9);
+
+	/* Invalid / empty bounds return false */
+	bounds = (struct syro_rect){0.0, 0.0, 0.0, 100.0};
+	ASSERT(!syro_canvas_fit_bounds(&c, bounds, 64.0, 0.15, &tx, &ty, &tz));
+
+	/* Overview snapshot enter / cancel / accept */
+	syro_overview_init(&ov);
+	ASSERT(!ov.active);
+	ASSERT(!syro_overview_cancel(&ov, &tx, &ty, &tz, &fid));
+
+	syro_overview_enter(&ov, 250.0, -125.0, 1.25, 42);
+	ASSERT(ov.active);
+	ASSERT(syro_overview_cancel(&ov, &tx, &ty, &tz, &fid));
+	ASSERT(!ov.active);
+	ASSERT_NEAR(tx, 250.0, 1e-9);
+	ASSERT_NEAR(ty, -125.0, 1e-9);
+	ASSERT_NEAR(tz, 1.25, 1e-9);
+	ASSERT(fid == 42);
+
+	syro_overview_enter(&ov, 10.0, 20.0, 1.0, 7);
+	syro_overview_accept(&ov);
+	ASSERT(!ov.active);
+	ASSERT(!syro_overview_cancel(&ov, &tx, &ty, &tz, &fid));
+
+	return 0;
+}
+
 void
 run_canvas_tests(int *tests_run, int *tests_failed)
 {
@@ -323,4 +393,6 @@ run_canvas_tests(int *tests_run, int *tests_failed)
 	                tests_run, tests_failed);
 	run_canvas_test("scroll_latch", test_scroll_latch, tests_run,
 	                tests_failed);
+	run_canvas_test("canvas_zoom_and_overview",
+	                test_canvas_zoom_and_overview, tests_run, tests_failed);
 }

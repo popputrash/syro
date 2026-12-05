@@ -67,11 +67,8 @@ syro_spatial_find_neighbor(const struct syro_window_model *model,
 		src_cx = src.x + src.width * 0.5;
 		src_cy = src.y + src.height * 0.5;
 	} else if (canvas != NULL) {
-		double z = (isfinite(canvas->zoom) && canvas->zoom > 0.0)
-		               ? canvas->zoom
-		               : 1.0;
-		src_cx = canvas->cam_x + ((double)canvas->view_w / z) * 0.5;
-		src_cy = canvas->cam_y + ((double)canvas->view_h / z) * 0.5;
+		src_cx = canvas->cam_x + (double)canvas->view_w * 0.5;
+		src_cy = canvas->cam_y + (double)canvas->view_h * 0.5;
 		src = (struct syro_rect){src_cx, src_cy, 0.0, 0.0};
 	} else {
 		src_cx = 0.0;

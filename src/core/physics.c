@@ -6,6 +6,7 @@
 #define SYRO_MIN_VEL_SPAN_MS 24.0
 #define SYRO_MAX_STEP_DT_MS  100.0
 #define SYRO_TWEEN_MIN_DIST  0.5
+#define SYRO_TWEEN_MIN_ZOOM  1e-4
 
 static void
 clear_samples(struct syro_physics *phys)
@@ -191,15 +192,17 @@ syro_physics_release_scroll(struct syro_physics *phys, uint32_t now_ms)
 }
 
 bool
-syro_physics_start_tween(struct syro_physics *phys, double from_x,
-                         double from_y, double to_x, double to_y,
-                         double duration_ms)
+syro_physics_start_camera_tween(struct syro_physics *phys, double from_x,
+                                double from_y, double from_zoom, double to_x,
+                                double to_y, double to_zoom, double duration_ms)
 {
 	double dist;
+	double dzoom;
 	double dur;
 
 	if (phys == NULL || !isfinite(from_x) || !isfinite(from_y) ||
-	    !isfinite(to_x) || !isfinite(to_y)) {
+	    !isfinite(from_zoom) || !isfinite(to_x) || !isfinite(to_y) ||
+	    !isfinite(to_zoom) || from_zoom <= 0.0 || to_zoom <= 0.0) {
 		return false;
 	}
 
@@ -208,7 +211,8 @@ syro_physics_start_tween(struct syro_physics *phys, double from_x,
 	phys->vy = 0.0;
 
 	dist = hypot(to_x - from_x, to_y - from_y);
-	if (dist < SYRO_TWEEN_MIN_DIST) {
+	dzoom = fabs(to_zoom - from_zoom);
+	if (dist < SYRO_TWEEN_MIN_DIST && dzoom < SYRO_TWEEN_MIN_ZOOM) {
 		phys->mode = SYRO_PHYS_IDLE;
 		return false;
 	}
@@ -219,8 +223,10 @@ syro_physics_start_tween(struct syro_physics *phys, double from_x,
 
 	phys->start_x = from_x;
 	phys->start_y = from_y;
+	phys->start_zoom = from_zoom;
 	phys->target_x = to_x;
 	phys->target_y = to_y;
+	phys->target_zoom = to_zoom;
 	phys->elapsed_ms = 0.0;
 	phys->duration_ms = dur;
 	phys->mode = SYRO_PHYS_TWEEN;
@@ -228,8 +234,18 @@ syro_physics_start_tween(struct syro_physics *phys, double from_x,
 }
 
 bool
-syro_physics_step(struct syro_physics *phys, double dt_ms, bool *out_is_delta,
-                  double *out_x, double *out_y)
+syro_physics_start_tween(struct syro_physics *phys, double from_x,
+                         double from_y, double to_x, double to_y,
+                         double duration_ms)
+{
+	return syro_physics_start_camera_tween(phys, from_x, from_y, 1.0, to_x,
+	                                       to_y, 1.0, duration_ms);
+}
+
+bool
+syro_physics_step_camera(struct syro_physics *phys, double dt_ms,
+                         bool *out_is_delta, double *out_x, double *out_y,
+                         double *out_zoom)
 {
 	if (phys == NULL || phys->mode == SYRO_PHYS_IDLE) {
 		return false;
@@ -289,6 +305,9 @@ syro_physics_step(struct syro_physics *phys, double dt_ms, bool *out_is_delta,
 			if (out_y != NULL) {
 				*out_y = phys->target_y;
 			}
+			if (out_zoom != NULL) {
+				*out_zoom = phys->target_zoom;
+			}
 			phys->mode = SYRO_PHYS_IDLE;
 			return false;
 		}
@@ -304,8 +323,21 @@ syro_physics_step(struct syro_physics *phys, double dt_ms, bool *out_is_delta,
 			*out_y = phys->start_y +
 			         (phys->target_y - phys->start_y) * ease;
 		}
+		if (out_zoom != NULL) {
+			*out_zoom =
+				phys->start_zoom +
+				(phys->target_zoom - phys->start_zoom) * ease;
+		}
 		return true;
 	}
 
 	return false;
+}
+
+bool
+syro_physics_step(struct syro_physics *phys, double dt_ms, bool *out_is_delta,
+                  double *out_x, double *out_y)
+{
+	return syro_physics_step_camera(phys, dt_ms, out_is_delta, out_x, out_y,
+	                                NULL);
 }

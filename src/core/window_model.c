@@ -199,6 +199,71 @@ syro_wm_model_find_by_handle(struct syro_window_model *model,
 	return NULL;
 }
 
+struct syro_win_node *
+syro_wm_model_find_by_id(struct syro_window_model *model, uint64_t id)
+{
+	if (model == NULL || id == 0) {
+		return NULL;
+	}
+	for (struct syro_win_node *it = model->head; it != NULL;
+	     it = it->next) {
+		if (it->id == id) {
+			return it;
+		}
+	}
+	return NULL;
+}
+
+bool
+syro_wm_model_bounds(const struct syro_window_model *model,
+                     struct syro_rect *out_bounds)
+{
+	double min_x = 0.0;
+	double min_y = 0.0;
+	double max_x = 0.0;
+	double max_y = 0.0;
+	bool first = true;
+
+	if (model == NULL || out_bounds == NULL || model->count == 0 ||
+	    model->head == NULL) {
+		return false;
+	}
+
+	for (const struct syro_win_node *it = model->head; it != NULL;
+	     it = it->next) {
+		struct syro_rect r = syro_wm_model_outer_rect(it);
+		double x1 = r.x + r.width;
+		double y1 = r.y + r.height;
+
+		if (first) {
+			min_x = r.x;
+			min_y = r.y;
+			max_x = x1;
+			max_y = y1;
+			first = false;
+		} else {
+			if (r.x < min_x) {
+				min_x = r.x;
+			}
+			if (r.y < min_y) {
+				min_y = r.y;
+			}
+			if (x1 > max_x) {
+				max_x = x1;
+			}
+			if (y1 > max_y) {
+				max_y = y1;
+			}
+		}
+	}
+
+	out_bounds->x = min_x;
+	out_bounds->y = min_y;
+	out_bounds->width = max_x - min_x;
+	out_bounds->height = max_y - min_y;
+	return true;
+}
+
 void
 syro_wm_model_sync_from_screen(struct syro_win_node *node,
                                const struct syro_canvas *canvas, int32_t sx,
@@ -246,18 +311,14 @@ syro_wm_model_compute_spawn_pos(struct syro_window_model *model,
 		uint32_t vh = (canvas != NULL && canvas->view_h > 0)
 		                  ? canvas->view_h
 		                  : SYRO_DEFAULT_VIEW_H;
-		double z = (canvas != NULL && isfinite(canvas->zoom) &&
-		            canvas->zoom > 0.0)
-		               ? canvas->zoom
-		               : 1.0;
 		double cam_x = canvas != NULL ? canvas->cam_x : 0.0;
 		double cam_y = canvas != NULL ? canvas->cam_y : 0.0;
 		double outer_w = (double)est_w + (double)decor.left +
 		                 (double)decor.right;
 		double outer_h = (double)est_h + (double)decor.top +
 		                 (double)decor.bottom;
-		double world_vw = (double)vw / z;
-		double world_vh = (double)vh / z;
+		double world_vw = (double)vw;
+		double world_vh = (double)vh;
 
 		wx = cam_x + (world_vw - outer_w) / 2.0 + (double)decor.left;
 		wy = cam_y + (world_vh - outer_h) / 2.0 + (double)decor.top;

@@ -619,6 +619,39 @@ test_wm_fullscreen_effective_decor(void)
 	return 0;
 }
 
+static int
+test_wm_bounds_and_find_by_id(void)
+{
+	struct syro_window_model m;
+	struct syro_decor_extents d = {24, 2, 2, 2};
+	struct syro_win_node *n1;
+	struct syro_win_node *n2;
+	struct syro_rect b;
+	int h1 = 1, h2 = 2;
+
+	syro_wm_model_init(&m, 32);
+	ASSERT(!syro_wm_model_bounds(&m, &b));
+	ASSERT(syro_wm_model_find_by_id(&m, 1) == NULL);
+
+	/* n1 outer: [-102, 302] x [-224, 102] */
+	n1 = syro_wm_model_add(&m, &h1, -100.0, -200.0, 400, 300, d);
+	/* n2 outer: [1998, 2502] x [776, 1202] */
+	n2 = syro_wm_model_add(&m, &h2, 2000.0, 800.0, 500, 400, d);
+
+	ASSERT(syro_wm_model_find_by_id(&m, n1->id) == n1);
+	ASSERT(syro_wm_model_find_by_id(&m, n2->id) == n2);
+	ASSERT(syro_wm_model_find_by_id(&m, 0) == NULL);
+
+	ASSERT(syro_wm_model_bounds(&m, &b));
+	ASSERT_NEAR(b.x, -102.0, 1e-9);
+	ASSERT_NEAR(b.y, -224.0, 1e-9);
+	ASSERT_NEAR(b.width, 2604.0, 1e-9);
+	ASSERT_NEAR(b.height, 1426.0, 1e-9);
+
+	syro_wm_model_destroy(&m);
+	return 0;
+}
+
 void
 run_window_model_tests(int *tests_run, int *tests_failed)
 {
@@ -642,4 +675,6 @@ run_window_model_tests(int *tests_run, int *tests_failed)
 	run_wm_test("wm_fullscreen_effective_decor",
 	            test_wm_fullscreen_effective_decor, tests_run,
 	            tests_failed);
+	run_wm_test("wm_bounds_and_find_by_id", test_wm_bounds_and_find_by_id,
+	            tests_run, tests_failed);
 }

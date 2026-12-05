@@ -235,6 +235,39 @@ test_physics_interruption_and_wraparound(void)
 	return 0;
 }
 
+static int
+test_physics_camera_zoom_tween(void)
+{
+	struct syro_physics p;
+	bool is_delta = true;
+	double x = 0.0;
+	double y = 0.0;
+	double z = 0.0;
+
+	syro_physics_init(&p, NULL);
+
+	/* Zoom-only tween (same camera x/y) still runs smoothly */
+	ASSERT(syro_physics_start_camera_tween(&p, 100.0, 200.0, 1.0, 100.0,
+	                                       200.0, 0.5, 200.0));
+	ASSERT(syro_physics_step_camera(&p, 100.0, &is_delta, &x, &y, &z));
+	ASSERT(!is_delta);
+	ASSERT_NEAR(x, 100.0, 1e-9);
+	ASSERT_NEAR(y, 200.0, 1e-9);
+	/* t=0.5 -> ease = 1 - 0.125 = 0.875 -> z = 1.0 - 0.5 * 0.875 = 0.5625 */
+	ASSERT_NEAR(z, 0.5625, 1e-9);
+
+	ASSERT(!syro_physics_step_camera(&p, 100.0, &is_delta, &x, &y, &z));
+	ASSERT_NEAR(z, 0.5, 1e-9);
+	ASSERT(!syro_physics_is_active(&p));
+
+	/* Invalid zoom rejected */
+	ASSERT(!syro_physics_start_camera_tween(&p, 0.0, 0.0, 0.0, 10.0, 10.0,
+	                                        1.0, 100.0));
+	ASSERT(!syro_physics_start_camera_tween(&p, 0.0, 0.0, 1.0, 10.0, 10.0,
+	                                        -0.5, 100.0));
+	return 0;
+}
+
 void
 run_physics_tests(int *tests_run, int *tests_failed)
 {
@@ -253,4 +286,6 @@ run_physics_tests(int *tests_run, int *tests_failed)
 	run_phys_test("physics_interruption_and_wraparound",
 	              test_physics_interruption_and_wraparound, tests_run,
 	              tests_failed);
+	run_phys_test("physics_camera_zoom_tween",
+	              test_physics_camera_zoom_tween, tests_run, tests_failed);
 }

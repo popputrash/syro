@@ -78,6 +78,14 @@ struct syro_win_node *
 syro_wm_model_find_by_handle(struct syro_window_model *model,
                              const void *wm_handle);
 
+/** Look up a window node by its stable monotonic model ID. */
+struct syro_win_node *
+syro_wm_model_find_by_id(struct syro_window_model *model, uint64_t id);
+
+/** Compute world-space outer bounding box across all windows (false if empty). */
+bool syro_wm_model_bounds(const struct syro_window_model *model,
+                          struct syro_rect *out_bounds);
+
 /** Resync a node's world position (and non-zero size) from screen coords. */
 void syro_wm_model_sync_from_screen(struct syro_win_node *node,
                                     const struct syro_canvas *canvas,

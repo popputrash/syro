@@ -48,8 +48,10 @@ struct syro_physics {
 
 	double start_x;
 	double start_y;
+	double start_zoom;
 	double target_x;
 	double target_y;
+	double target_zoom;
 	double elapsed_ms;
 	double duration_ms;
 };
@@ -79,15 +81,26 @@ bool syro_physics_start_tween(struct syro_physics *phys, double from_x,
                               double from_y, double to_x, double to_y,
                               double duration_ms);
 
+/** Start an eased camera + zoom tween from (from_x, from_y, from_zoom). */
+bool syro_physics_start_camera_tween(struct syro_physics *phys, double from_x,
+                                     double from_y, double from_zoom,
+                                     double to_x, double to_y, double to_zoom,
+                                     double duration_ms);
+
 /**
  * Advance active physics simulation by dt_ms (clamped to [0, 100] ms).
  * - In SYRO_PHYS_INERTIA: sets *out_is_delta = true and writes incremental
  *   screen-space pan deltas (*out_x, *out_y) to pass into syro_canvas_pan().
  * - In SYRO_PHYS_TWEEN: sets *out_is_delta = false and writes absolute world
- *   camera coordinates (*out_x, *out_y).
+ *   camera coordinates (*out_x, *out_y) and optional zoom (*out_zoom).
  * Returns true if animation remains active and timer should stay armed;
  * returns false when settled to SYRO_PHYS_IDLE (caller must disarm timer).
  */
+bool syro_physics_step_camera(struct syro_physics *phys, double dt_ms,
+                              bool *out_is_delta, double *out_x, double *out_y,
+                              double *out_zoom);
+
+/** Convenience wrapper around syro_physics_step_camera() ignoring zoom. */
 bool syro_physics_step(struct syro_physics *phys, double dt_ms,
                        bool *out_is_delta, double *out_x, double *out_y);
 
