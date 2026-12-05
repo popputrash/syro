@@ -29,6 +29,7 @@ struct libinput_device;
 #define SYRO_SNAP_THRESHOLD     16.0
 #define SYRO_SCROLL_LATCH_MS    150u
 #define SYRO_ANIM_FRAME_MS       8
+#define SYRO_ZOOM_FRAME_MS       16
 #define SYRO_SCROLL_RELEASE_MS   90
 #define SYRO_ZOOM_MIN            0.15
 #define SYRO_ZOOM_MAX            2.5

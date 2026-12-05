@@ -27,6 +27,9 @@ should_enable_title_text(const struct syro_wm *wm, const struct syro_win *win)
 	if (win->node->is_fullscreen) {
 		return false;
 	}
+	if (fabs(wm->canvas.zoom - 1.0) > 1e-4) {
+		return false;
+	}
 	if (wm->drag_mode != SYRO_DRAG_NONE && wm->drag_win == win) {
 		return false;
 	}
