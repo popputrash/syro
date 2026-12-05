@@ -28,8 +28,13 @@ struct libinput_device;
 #define SYRO_KEY_RESIZE_STEP    40
 #define SYRO_SNAP_THRESHOLD     16.0
 #define SYRO_SCROLL_LATCH_MS    150u
-#define SYRO_ANIM_FRAME_MS      8
-#define SYRO_SCROLL_RELEASE_MS  90
+#define SYRO_ANIM_FRAME_MS       8
+#define SYRO_SCROLL_RELEASE_MS   90
+#define SYRO_ZOOM_MIN            0.15
+#define SYRO_ZOOM_MAX            2.5
+#define SYRO_ZOOM_STEP_FACTOR    1.25
+#define SYRO_OVERVIEW_MARGIN     64.0
+#define SYRO_OVERVIEW_EMPTY_ZOOM 0.5
 
 /** Active pointer-driven window manipulation mode. */
 enum syro_drag_mode {
@@ -62,7 +67,9 @@ struct syro_wm {
 	struct syro_physics physics;
 	struct syro_window_model model;
 	struct syro_bookmarks bookmarks;
+	struct syro_overview_state overview;
 	struct syro_scroll_latch scroll_latch;
+	bool escape_binding_active;
 	enum syro_drag_mode drag_mode;
 	struct syro_win *drag_win;
 	struct wl_event_source *drag_timer;
@@ -143,6 +150,21 @@ void syro_view_toggle_fullscreen(struct syro_wm *wm);
 /** Move the focused window by world-space deltas with magnetic snapping. */
 void syro_view_move_focused_by(struct syro_wm *wm, double dx, double dy);
 
+/** Toggle zoom-out overview mode fitting all windows in the viewport. */
+void syro_view_toggle_overview(struct syro_wm *wm);
+
+/** Cancel overview mode and restore saved camera/zoom/focus snapshot. */
+bool syro_view_cancel_overview(struct syro_wm *wm);
+
+/** Exit overview by focusing, centering, and zooming to 1.0 on win. */
+void syro_view_select_from_overview(struct syro_wm *wm, struct syro_win *win);
+
+/** Multiply current camera zoom by factor (clamped) with eased transition. */
+void syro_view_zoom_step(struct syro_wm *wm, double factor);
+
+/** Ease camera zoom back to 1.0 while keeping current camera center. */
+void syro_view_zoom_reset(struct syro_wm *wm);
+
 /** Initialize physics simulation and disarmed on-demand animation timer. */
 bool syro_anim_init(struct syro_wm *wm);
 
@@ -158,6 +180,10 @@ void syro_anim_on_scroll_stop(struct syro_wm *wm);
 /** Eased camera jump from current position to (target_x, target_y). */
 void syro_anim_jump_to(struct syro_wm *wm, double target_x, double target_y);
 
+/** Eased camera + zoom jump to (target_x, target_y, target_zoom). */
+void syro_anim_jump_camera(struct syro_wm *wm, double target_x, double target_y,
+                           double target_zoom);
+
 /** Immediately cancel any running inertia or eased camera jump. */
 void syro_anim_cancel(struct syro_wm *wm);
 
@@ -166,5 +192,8 @@ void syro_input_configure_device(struct libinput_device *device);
 
 /** Register all keyboard, pointer button, and scroll axis bindings. */
 bool syro_input_register_bindings(struct syro_wm *wm);
+
+/** Dynamically enable/disable temporary unmodified Escape binding for overview. */
+void syro_input_set_overview_escape(struct syro_wm *wm, bool enable);
 
 #endif

@@ -16,7 +16,7 @@ print_usage(const char *prog)
 {
 	printf("Usage: %s [options]\n"
 	       "\n"
-	       "Minimal infinite-canvas Wayland window manager (Milestone 3).\n"
+	       "Minimal infinite-canvas Wayland window manager (Milestone 4).\n"
 	       "Must be launched on a TTY via swc-launch.\n"
 	       "\n"
 	       "Options:\n"
@@ -27,6 +27,8 @@ print_usage(const char *prog)
 	       "  Logo + Return                  Spawn terminal\n"
 	       "  Logo + q                       Close focused window\n"
 	       "  Logo + Shift + e               Quit compositor\n"
+	       "  Logo + Space / Logo + o        Toggle zoom-out overview (Esc cancels)\n"
+	       "  Logo + = / - / BackSpace       Zoom in / zoom out / reset zoom\n"
 	       "  Logo + Tab / Shift + Tab       Cycle windows (eased jump if off-screen)\n"
 	       "  Logo + Arrows/HJKL             2D directional focus (eased jump if off-screen)\n"
 	       "  Logo + 1..9 / Shift + 1..9     Jump to / save spatial bookmark\n"
@@ -251,6 +253,7 @@ main(int argc, char *argv[])
 	syro_canvas_init(&wm.canvas, 1920, 1080);
 	syro_wm_model_init(&wm.model, SYRO_CASCADE_STEP);
 	syro_bookmarks_init(&wm.bookmarks);
+	syro_overview_init(&wm.overview);
 	syro_scroll_latch_init(&wm.scroll_latch, SYRO_SCROLL_LATCH_MS);
 
 	wm.display = wl_display_create();

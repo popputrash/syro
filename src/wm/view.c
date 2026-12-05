@@ -104,20 +104,24 @@ handle_drag_timer(void *data)
 
 	win = wm->drag_win;
 	if (swc_cursor_position(&fx, &fy)) {
+		int32_t ux = 0;
+		int32_t uy = 0;
+
 		px = wl_fixed_to_int(fx);
 		py = wl_fixed_to_int(fy);
-		if (px != wm->drag_last_px || py != wm->drag_last_py) {
+		syro_canvas_cursor_to_compositor(&wm->canvas, px, py, &ux, &uy);
+		if (ux != wm->drag_last_px || uy != wm->drag_last_py) {
 			double raw_wx;
 			double raw_wy;
 			struct syro_snap_result snap;
 			int32_t sx = 0;
 			int32_t sy = 0;
 
-			wm->drag_last_px = px;
-			wm->drag_last_py = py;
-			raw_wx = wm->canvas.cam_x + (double)px +
+			wm->drag_last_px = ux;
+			wm->drag_last_py = uy;
+			raw_wx = wm->canvas.cam_x + (double)ux +
 			         wm->drag_grab_offset_x;
-			raw_wy = wm->canvas.cam_y + (double)py +
+			raw_wy = wm->canvas.cam_y + (double)uy +
 			         wm->drag_grab_offset_y;
 			snap = syro_spatial_snap_move(&wm->model, &wm->canvas,
 			                              win->node, raw_wx,
@@ -299,6 +303,7 @@ syro_view_finalize(struct syro_wm *wm)
 		return;
 	}
 
+	syro_input_set_overview_escape(wm, false);
 	arm_drag_timer(wm, 0);
 	if (wm->drag_timer != NULL) {
 		wl_event_source_remove(wm->drag_timer);
@@ -543,8 +548,8 @@ syro_view_begin_move(struct syro_wm *wm, struct syro_win *win)
 	if (!swc_cursor_position(&fx, &fy)) {
 		return;
 	}
-	px = wl_fixed_to_int(fx);
-	py = wl_fixed_to_int(fy);
+	syro_canvas_cursor_to_compositor(&wm->canvas, wl_fixed_to_int(fx),
+	                                 wl_fixed_to_int(fy), &px, &py);
 
 	if (win->node->is_fullscreen) {
 		struct syro_rect outer;
@@ -933,4 +938,134 @@ syro_view_move_focused_by(struct syro_wm *wm, double dx, double dy)
 	syro_canvas_world_to_screen(&wm->canvas, node->wx, node->wy, &sx, &sy);
 	swc_window_set_position(win->swc, sx, sy);
 	sync_decor_title_visibility(wm, win);
+}
+
+void
+syro_view_toggle_overview(struct syro_wm *wm)
+{
+	struct syro_rect bounds;
+	double tx;
+	double ty;
+	double tz;
+	uint64_t focus_id = 0;
+
+	if (wm == NULL) {
+		return;
+	}
+
+	if (wm->overview.active) {
+		(void)syro_view_cancel_overview(wm);
+		syro_input_set_overview_escape(wm, false);
+		return;
+	}
+
+	if (wm->drag_mode != SYRO_DRAG_NONE) {
+		end_active_drag(wm);
+	}
+	syro_view_sync_all_sizes(wm);
+
+	if (wm->model.focused != NULL) {
+		focus_id = wm->model.focused->id;
+	}
+	syro_overview_enter(&wm->overview, wm->canvas.cam_x, wm->canvas.cam_y,
+	                    wm->canvas.zoom, focus_id);
+	syro_input_set_overview_escape(wm, true);
+
+	if (syro_wm_model_bounds(&wm->model, &bounds) &&
+	    syro_canvas_fit_bounds(&wm->canvas, bounds, SYRO_OVERVIEW_MARGIN,
+	                           SYRO_ZOOM_MIN, &tx, &ty, &tz)) {
+		syro_anim_jump_camera(wm, tx, ty, tz);
+	} else {
+		syro_anim_jump_camera(wm, wm->canvas.cam_x, wm->canvas.cam_y,
+		                      SYRO_OVERVIEW_EMPTY_ZOOM);
+	}
+}
+
+bool
+syro_view_cancel_overview(struct syro_wm *wm)
+{
+	double tx = 0.0;
+	double ty = 0.0;
+	double tz = 1.0;
+	uint64_t focus_id = 0;
+
+	if (wm == NULL ||
+	    !syro_overview_cancel(&wm->overview, &tx, &ty, &tz, &focus_id)) {
+		return false;
+	}
+
+	if (focus_id != 0) {
+		struct syro_win_node *node =
+			syro_wm_model_find_by_id(&wm->model, focus_id);
+		if (node != NULL && node->wm_handle != NULL) {
+			syro_view_focus_and_raise(wm, node->wm_handle);
+		}
+	}
+
+	syro_anim_jump_camera(wm, tx, ty, tz);
+	return true;
+}
+
+void
+syro_view_select_from_overview(struct syro_wm *wm, struct syro_win *win)
+{
+	struct syro_rect rect;
+	double tx = 0.0;
+	double ty = 0.0;
+
+	if (wm == NULL || win == NULL || win->node == NULL) {
+		return;
+	}
+
+	syro_overview_accept(&wm->overview);
+	syro_input_set_overview_escape(wm, false);
+	syro_view_sync_all_sizes(wm);
+	syro_view_focus_and_raise(wm, win);
+
+	rect = syro_wm_model_outer_rect(win->node);
+	syro_canvas_center_on_rect(&wm->canvas, rect, &tx, &ty);
+	syro_anim_jump_camera(wm, tx, ty, 1.0);
+}
+
+void
+syro_view_zoom_step(struct syro_wm *wm, double factor)
+{
+	double target_zoom;
+
+	if (wm == NULL || !isfinite(factor) || factor <= 0.0) {
+		return;
+	}
+
+	if (wm->overview.active) {
+		syro_overview_accept(&wm->overview);
+		syro_input_set_overview_escape(wm, false);
+	}
+
+	target_zoom = wm->canvas.zoom * factor;
+	if (target_zoom < SYRO_ZOOM_MIN) {
+		target_zoom = SYRO_ZOOM_MIN;
+	} else if (target_zoom > SYRO_ZOOM_MAX) {
+		target_zoom = SYRO_ZOOM_MAX;
+	}
+	if (fabs(target_zoom - 1.0) < 0.04) {
+		target_zoom = 1.0;
+	}
+
+	syro_anim_jump_camera(wm, wm->canvas.cam_x, wm->canvas.cam_y,
+	                      target_zoom);
+}
+
+void
+syro_view_zoom_reset(struct syro_wm *wm)
+{
+	if (wm == NULL) {
+		return;
+	}
+
+	if (wm->overview.active) {
+		syro_overview_accept(&wm->overview);
+		syro_input_set_overview_escape(wm, false);
+	}
+
+	syro_anim_jump_camera(wm, wm->canvas.cam_x, wm->canvas.cam_y, 1.0);
 }

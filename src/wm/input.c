@@ -70,10 +70,13 @@ pick_window_at(struct syro_wm *wm, int32_t px, int32_t py,
 	struct swc_window *swc_win;
 	struct syro_hit_result hit;
 	struct syro_win *swc_resolved = NULL;
+	int32_t ux = px;
+	int32_t uy = py;
 
 	syro_view_sync_all_sizes(wm);
-	swc_win = swc_window_at(px, py);
-	hit = syro_wm_model_hit_test(&wm->model, &wm->canvas, px, py);
+	syro_canvas_cursor_to_compositor(&wm->canvas, px, py, &ux, &uy);
+	swc_win = swc_window_at(ux, uy);
+	hit = syro_wm_model_hit_test(&wm->model, &wm->canvas, ux, uy);
 
 	if (swc_win != NULL) {
 		swc_resolved = syro_view_find_by_swc(wm, swc_win);
@@ -194,13 +197,18 @@ handle_origin(void *data, uint32_t time, uint32_t value, uint32_t state)
 	struct syro_wm *wm = data;
 	double tx = 0.0;
 	double ty = 0.0;
+	double tz = 1.0;
 
 	(void)time;
 	(void)value;
 
 	if (state == WL_KEYBOARD_KEY_STATE_PRESSED &&
-	    syro_bookmarks_get(&wm->bookmarks, 0, &tx, &ty, NULL)) {
-		syro_anim_jump_to(wm, tx, ty);
+	    syro_bookmarks_get(&wm->bookmarks, 0, &tx, &ty, &tz)) {
+		if (wm->overview.active) {
+			syro_overview_accept(&wm->overview);
+			syro_input_set_overview_escape(wm, false);
+		}
+		syro_anim_jump_camera(wm, tx, ty, tz);
 	}
 }
 
@@ -210,6 +218,7 @@ handle_bookmark_goto(void *data, uint32_t time, uint32_t value, uint32_t state)
 	struct syro_wm *wm = data;
 	double tx = 0.0;
 	double ty = 0.0;
+	double tz = 1.0;
 
 	(void)time;
 
@@ -218,8 +227,74 @@ handle_bookmark_goto(void *data, uint32_t time, uint32_t value, uint32_t state)
 		return;
 	}
 	if (syro_bookmarks_get(&wm->bookmarks, (unsigned int)(value - XKB_KEY_0),
-	                       &tx, &ty, NULL)) {
-		syro_anim_jump_to(wm, tx, ty);
+	                       &tx, &ty, &tz)) {
+		if (wm->overview.active) {
+			syro_overview_accept(&wm->overview);
+			syro_input_set_overview_escape(wm, false);
+		}
+		syro_anim_jump_camera(wm, tx, ty, tz);
+	}
+}
+
+static void
+handle_overview_toggle(void *data, uint32_t time, uint32_t value,
+                       uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_toggle_overview(data);
+	}
+}
+
+static void
+handle_overview_escape(void *data, uint32_t time, uint32_t value,
+                       uint32_t state)
+{
+	struct syro_wm *wm = data;
+
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		(void)syro_view_cancel_overview(wm);
+	} else if (state == WL_KEYBOARD_KEY_STATE_RELEASED &&
+	           !wm->overview.active && wm->escape_binding_active) {
+		syro_input_set_overview_escape(wm, false);
+	}
+}
+
+static void
+handle_zoom_in(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_zoom_step(data, SYRO_ZOOM_STEP_FACTOR);
+	}
+}
+
+static void
+handle_zoom_out(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_zoom_step(data, 1.0 / SYRO_ZOOM_STEP_FACTOR);
+	}
+}
+
+static void
+handle_zoom_reset(void *data, uint32_t time, uint32_t value, uint32_t state)
+{
+	(void)time;
+	(void)value;
+
+	if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		syro_view_zoom_reset(data);
 	}
 }
 
@@ -555,6 +630,13 @@ handle_btn_left_unmodified(void *data, uint32_t time, uint32_t button,
 	}
 
 	win = pick_window_at(wm, px, py, &hit);
+	if (wm->overview.active) {
+		wm->left_btn_forwarded = false;
+		if (win != NULL) {
+			syro_view_select_from_overview(wm, win);
+		}
+		return;
+	}
 	if (win != NULL) {
 		syro_anim_cancel(wm);
 	}
@@ -652,10 +734,14 @@ handle_unmodified_axis(void *data, uint32_t time, uint32_t axis,
 	uint8_t axis_bit = (axis < 8) ? (uint8_t)(1u << axis) : 0;
 
 	if (get_cursor_px(&px, &py)) {
+		int32_t ux = px;
+		int32_t uy = py;
+
 		syro_view_sync_all_sizes(wm);
-		over_window = (swc_window_at(px, py) != NULL) ||
+		syro_canvas_cursor_to_compositor(&wm->canvas, px, py, &ux, &uy);
+		over_window = (swc_window_at(ux, uy) != NULL) ||
 		              (syro_wm_model_hit_test(&wm->model, &wm->canvas,
-		                                      px, py)
+		                                      ux, uy)
 		                       .part != SYRO_HIT_NONE);
 	}
 
@@ -798,6 +884,18 @@ syro_input_register_bindings(struct syro_wm *wm)
 		 handle_arrange_maximize, "Logo+m"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_f,
 		 handle_toggle_fullscreen, "Logo+f"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_space,
+		 handle_overview_toggle, "Logo+Space"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_o,
+		 handle_overview_toggle, "Logo+o"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_equal, handle_zoom_in,
+		 "Logo+="},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_plus, handle_zoom_in,
+		 "Logo++"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_minus, handle_zoom_out,
+		 "Logo+-"},
+		{SWC_BINDING_KEY, SWC_MOD_LOGO, XKB_KEY_BackSpace,
+		 handle_zoom_reset, "Logo+BackSpace"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_Left,
 		 handle_arrange_left, "Logo+Shift+Left"},
 		{SWC_BINDING_KEY, SWC_MOD_LOGO | SWC_MOD_SHIFT, XKB_KEY_h,
@@ -916,4 +1014,22 @@ syro_input_register_bindings(struct syro_wm *wm)
 	}
 
 	return true;
+}
+
+void
+syro_input_set_overview_escape(struct syro_wm *wm, bool enable)
+{
+	if (wm == NULL) {
+		return;
+	}
+
+	if (enable && !wm->escape_binding_active) {
+		if (swc_add_binding(SWC_BINDING_KEY, 0, XKB_KEY_Escape,
+		                    handle_overview_escape, wm) == 0) {
+			wm->escape_binding_active = true;
+		}
+	} else if (!enable && wm->escape_binding_active) {
+		swc_remove_binding(SWC_BINDING_KEY, 0, XKB_KEY_Escape);
+		wm->escape_binding_active = false;
+	}
 }
