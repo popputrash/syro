@@ -186,6 +186,7 @@ end_active_drag(struct syro_wm *wm)
 
 	wm->drag_mode = SYRO_DRAG_NONE;
 	wm->drag_win = NULL;
+	syro_visual_sync_cursor(wm);
 	if (win != NULL) {
 		sync_decor_title_visibility(wm, win);
 	}
@@ -212,6 +213,7 @@ window_destroy(void *data)
 		arm_drag_timer(wm, 0);
 		wm->drag_mode = SYRO_DRAG_NONE;
 		wm->drag_win = NULL;
+		syro_visual_sync_cursor(wm);
 	}
 
 	next = syro_wm_model_remove(&wm->model, win->node);
@@ -348,6 +350,7 @@ syro_view_apply_config(struct syro_wm *wm)
 	}
 
 	wm->model.cascade_step = wm->cfg.cascade_step;
+	(void)syro_visual_rebuild_decor(wm);
 	decor = syro_view_default_decor_extents(wm);
 
 	for (struct syro_win_node *node = wm->model.head; node != NULL;
@@ -460,7 +463,7 @@ syro_view_apply_decor(struct syro_wm *wm, struct syro_win *win)
 		.right = win->node->decor.right,
 		.bottom = win->node->decor.bottom,
 		.left = win->node->decor.left,
-		.parts = NULL,
+		.parts = syro_visual_decor_parts(wm, active),
 		.title = {
 			.enabled = show_title && wm->cfg.titlebar_height > 0,
 			.edge = SWC_DECOR_EDGE_TOP,
@@ -545,6 +548,7 @@ syro_view_sync_all(struct syro_wm *wm)
 		swc_window_set_position(win->swc, sx, sy);
 		sync_decor_title_visibility(wm, win);
 	}
+	syro_ipc_notify_camera(wm);
 }
 
 void
@@ -623,6 +627,7 @@ syro_view_begin_move(struct syro_wm *wm, struct syro_win *win)
 	wm->drag_last_py = py;
 	wm->drag_mode = SYRO_DRAG_MOVE;
 	wm->drag_win = win;
+	syro_visual_sync_cursor(wm);
 	sync_decor_title_visibility(wm, win);
 	arm_drag_timer(wm, drag_frame_ms(wm));
 }
@@ -653,6 +658,7 @@ syro_view_begin_resize(struct syro_wm *wm, struct syro_win *win)
 	win->node->has_saved_pre_max = false;
 	wm->drag_mode = SYRO_DRAG_RESIZE;
 	wm->drag_win = win;
+	syro_visual_sync_cursor(wm);
 	sync_decor_title_visibility(wm, win);
 	swc_window_begin_resize(win->swc, SWC_WINDOW_EDGE_AUTO);
 }
@@ -1011,6 +1017,7 @@ syro_view_toggle_overview(struct syro_wm *wm)
 	syro_overview_enter(&wm->overview, wm->canvas.cam_x, wm->canvas.cam_y,
 	                    wm->canvas.zoom, focus_id);
 	syro_input_set_overview_escape(wm, true);
+	syro_visual_sync_cursor(wm);
 
 	if (syro_wm_model_bounds(&wm->model, &bounds) &&
 	    syro_canvas_fit_bounds(&wm->canvas, bounds, wm->cfg.overview_margin,
@@ -1034,6 +1041,7 @@ syro_view_cancel_overview(struct syro_wm *wm)
 	    !syro_overview_cancel(&wm->overview, &tx, &ty, &tz, &focus_id)) {
 		return false;
 	}
+	syro_visual_sync_cursor(wm);
 
 	if (focus_id != 0) {
 		struct syro_win_node *node =
@@ -1060,6 +1068,7 @@ syro_view_select_from_overview(struct syro_wm *wm, struct syro_win *win)
 
 	syro_overview_accept(&wm->overview);
 	syro_input_set_overview_escape(wm, false);
+	syro_visual_sync_cursor(wm);
 	syro_view_sync_all_sizes(wm);
 	syro_view_focus_and_raise(wm, win);
 

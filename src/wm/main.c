@@ -16,7 +16,7 @@ print_usage(const char *prog)
 {
 	printf("Usage: %s [options]\n"
 	       "\n"
-	       "Minimal infinite-canvas Wayland window manager (Milestone 5).\n"
+	       "Minimal infinite-canvas Wayland window manager (Milestone 6).\n"
 	       "Must be launched on a TTY via swc-launch.\n"
 	       "\n"
 	       "Options:\n"
@@ -400,6 +400,11 @@ main(int argc, char *argv[])
 	}
 	swc_ready = true;
 
+	if (!syro_visual_init(&wm)) {
+		fprintf(stderr,
+		        "syro: warning: some neuwld visual assets failed to initialize\n");
+	}
+
 	if (!syro_input_register_bindings(&wm)) {
 		goto out;
 	}
@@ -444,6 +449,7 @@ out:
 		wl_event_source_remove(wm.sigchld_src);
 	}
 	if (swc_ready) {
+		syro_visual_finalize(&wm);
 		swc_finalize();
 	}
 	cleanup_screens();

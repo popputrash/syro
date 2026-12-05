@@ -94,14 +94,17 @@ handle_anim_timer(void *data)
 		    syro_physics_release_scroll(&wm->physics,
 		                                (uint32_t)now_ms)) {
 			wm->anim_last_tick_ms = now_ms;
+			syro_visual_sync_cursor(wm);
 			arm_timer(wm, anim_frame_interval_ms(wm));
 		} else {
+			syro_visual_sync_cursor(wm);
 			arm_timer(wm, 0);
 		}
 		return 0;
 	}
 
 	if (!syro_physics_is_active(&wm->physics)) {
+		syro_visual_sync_cursor(wm);
 		arm_timer(wm, 0);
 		return 0;
 	}
@@ -122,6 +125,9 @@ handle_anim_timer(void *data)
 		swc_set_zoom((float)wm->canvas.zoom);
 	}
 	syro_view_sync_all(wm);
+	if (!still_active) {
+		syro_visual_sync_cursor(wm);
+	}
 
 	arm_timer(wm, still_active ? anim_frame_interval_ms(wm) : 0);
 	return 0;
@@ -183,6 +189,7 @@ syro_anim_cancel(struct syro_wm *wm)
 	}
 	syro_physics_cancel(&wm->physics);
 	wm->anim_awaiting_release = false;
+	syro_visual_sync_cursor(wm);
 	arm_timer(wm, 0);
 }
 
@@ -201,6 +208,7 @@ syro_anim_on_scroll(struct syro_wm *wm, double dx, double dy)
 	now_ms = monotonic_now_ms();
 	syro_physics_push_scroll(&wm->physics, dx, dy, (uint32_t)now_ms);
 	wm->anim_awaiting_release = true;
+	syro_visual_sync_cursor(wm);
 	arm_timer(wm, SYRO_SCROLL_RELEASE_MS);
 }
 
@@ -220,8 +228,10 @@ syro_anim_on_scroll_stop(struct syro_wm *wm)
 	now_ms = monotonic_now_ms();
 	if (syro_physics_release_scroll(&wm->physics, (uint32_t)now_ms)) {
 		wm->anim_last_tick_ms = now_ms;
+		syro_visual_sync_cursor(wm);
 		arm_timer(wm, anim_frame_interval_ms(wm));
 	} else if (!syro_physics_is_active(&wm->physics)) {
+		syro_visual_sync_cursor(wm);
 		arm_timer(wm, 0);
 	}
 }

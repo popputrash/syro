@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,7 @@ struct syro_ipc_client {
 	struct wl_event_source *src;
 	char buf[SYRO_IPC_LINE_MAX];
 	size_t len;
+	bool subscribed_camera;
 };
 
 static bool
@@ -36,8 +38,8 @@ set_nonblock_cloexec(int fd)
 	return true;
 }
 
-static void
-write_all_nonblock(int fd, const char *data, size_t len)
+static bool
+write_nonblock_checked(int fd, const char *data, size_t len)
 {
 	size_t off = 0;
 
@@ -47,10 +49,19 @@ write_all_nonblock(int fd, const char *data, size_t len)
 			off += (size_t)n;
 		} else if (n < 0 && errno == EINTR) {
 			continue;
+		} else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+			return true;
 		} else {
-			break;
+			return false;
 		}
 	}
+	return true;
+}
+
+static void
+write_all_nonblock(int fd, const char *data, size_t len)
+{
+	(void)write_nonblock_checked(fd, data, len);
 }
 
 static void
@@ -318,6 +329,10 @@ syro_ipc_exec_cmd(struct syro_wm *wm, const struct syro_ipc_cmd *cmd,
 		}
 		return true;
 
+	case SYRO_IPC_CMD_SUBSCRIBE_CAMERA:
+		syro_ipc_format_ok(reply_buf, reply_size, "subscribed");
+		return true;
+
 	case SYRO_IPC_CMD_SPAWN:
 		syro_wm_spawn_command(cmd->spawn_cmd);
 		syro_ipc_format_ok(reply_buf, reply_size, NULL);
@@ -342,7 +357,7 @@ syro_ipc_exec_cmd(struct syro_wm *wm, const struct syro_ipc_cmd *cmd,
 	}
 }
 
-static void
+static bool
 process_client_line(struct syro_ipc_client *cl, const char *line)
 {
 	struct syro_ipc_cmd cmd;
@@ -352,16 +367,107 @@ process_client_line(struct syro_ipc_client *cl, const char *line)
 
 	if (!syro_ipc_parse_command(line, &cmd, err, sizeof(err))) {
 		syro_ipc_format_err(reply, sizeof(reply), err);
-		write_all_nonblock(cl->fd, reply, strlen(reply));
-		return;
+		if (!write_nonblock_checked(cl->fd, reply, strlen(reply))) {
+			close_client(cl);
+			return false;
+		}
+		return true;
+	}
+
+	if (cmd.type == SYRO_IPC_CMD_SUBSCRIBE_CAMERA) {
+		char ev[160];
+		int ev_len;
+
+		cl->subscribed_camera = true;
+		syro_ipc_format_ok(reply, sizeof(reply), "subscribed");
+		if (!write_nonblock_checked(cl->fd, reply, strlen(reply))) {
+			close_client(cl);
+			return false;
+		}
+		if (cl->wm != NULL) {
+			ev_len = syro_ipc_format_camera_event(
+				ev, sizeof(ev), cl->wm->canvas.cam_x,
+				cl->wm->canvas.cam_y, cl->wm->canvas.zoom,
+				cl->wm->canvas.view_w, cl->wm->canvas.view_h,
+				cl->wm->overview.active);
+			if (ev_len > 0 &&
+			    !write_nonblock_checked(cl->fd, ev, (size_t)ev_len)) {
+				close_client(cl);
+				return false;
+			}
+		}
+		return true;
 	}
 
 	ok = syro_ipc_exec_cmd(cl->wm, &cmd, reply, sizeof(reply));
-	write_all_nonblock(cl->fd, reply, strlen(reply));
+	if (!write_nonblock_checked(cl->fd, reply, strlen(reply))) {
+		close_client(cl);
+		return false;
+	}
 
 	if (ok && cmd.type == SYRO_IPC_CMD_QUIT && cl->wm != NULL &&
 	    cl->wm->display != NULL) {
 		wl_display_terminate(cl->wm->display);
+	}
+	return true;
+}
+
+void
+syro_ipc_notify_camera(struct syro_wm *wm)
+{
+	char ev[160];
+	int ev_len;
+	bool has_sub = false;
+
+	if (wm == NULL || wm->shutting_down) {
+		return;
+	}
+
+	for (size_t i = 0; i < SYRO_IPC_MAX_CLIENTS; i++) {
+		if (wm->ipc_clients[i] != NULL &&
+		    wm->ipc_clients[i]->subscribed_camera) {
+			has_sub = true;
+			break;
+		}
+	}
+	if (!has_sub) {
+		return;
+	}
+
+	if (wm->ipc_cam_cached &&
+	    fabs(wm->canvas.cam_x - wm->ipc_last_cam_x) < 1e-3 &&
+	    fabs(wm->canvas.cam_y - wm->ipc_last_cam_y) < 1e-3 &&
+	    fabs(wm->canvas.zoom - wm->ipc_last_zoom) < 1e-4 &&
+	    wm->canvas.view_w == wm->ipc_last_view_w &&
+	    wm->canvas.view_h == wm->ipc_last_view_h &&
+	    wm->overview.active == wm->ipc_last_overview) {
+		return;
+	}
+
+	wm->ipc_cam_cached = true;
+	wm->ipc_last_cam_x = wm->canvas.cam_x;
+	wm->ipc_last_cam_y = wm->canvas.cam_y;
+	wm->ipc_last_zoom = wm->canvas.zoom;
+	wm->ipc_last_view_w = wm->canvas.view_w;
+	wm->ipc_last_view_h = wm->canvas.view_h;
+	wm->ipc_last_overview = wm->overview.active;
+
+	ev_len = syro_ipc_format_camera_event(
+		ev, sizeof(ev), wm->canvas.cam_x, wm->canvas.cam_y,
+		wm->canvas.zoom, wm->canvas.view_w, wm->canvas.view_h,
+		wm->overview.active);
+	if (ev_len <= 0) {
+		return;
+	}
+
+	for (size_t i = 0; i < SYRO_IPC_MAX_CLIENTS; i++) {
+		struct syro_ipc_client *cl = wm->ipc_clients[i];
+		if (cl == NULL || !cl->subscribed_camera) {
+			continue;
+		}
+		if (!write_nonblock_checked(cl->fd, ev, (size_t)ev_len)) {
+			close_client(cl);
+		}
 	}
 }
 
@@ -399,7 +505,9 @@ handle_ipc_client(int fd, uint32_t mask, void *data)
 				size_t rem;
 
 				*nl = '\0';
-				process_client_line(cl, cl->buf);
+				if (!process_client_line(cl, cl->buf)) {
+					return 0;
+				}
 
 				rem = cl->len - (line_len + 1);
 				if (rem > 0) {
@@ -410,7 +518,9 @@ handle_ipc_client(int fd, uint32_t mask, void *data)
 			}
 		} else if (n == 0) {
 			if (cl->len > 0) {
-				process_client_line(cl, cl->buf);
+				if (!process_client_line(cl, cl->buf)) {
+					return 0;
+				}
 			}
 			close_client(cl);
 			return 0;

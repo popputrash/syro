@@ -1269,4 +1269,5 @@ syro_input_set_overview_escape(struct syro_wm *wm, bool enable)
 		swc_remove_binding(SWC_BINDING_KEY, 0, XKB_KEY_Escape);
 		wm->escape_binding_active = false;
 	}
+	syro_visual_sync_cursor(wm);
 }

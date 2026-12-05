@@ -12,6 +12,7 @@
 #include "core/physics.h"
 #include "core/spatial.h"
 #include "core/window_model.h"
+#include "wm/visual.h"
 
 struct libinput_device;
 struct syro_ipc_client;
@@ -101,6 +102,14 @@ struct syro_wm {
 	char ipc_path[SYRO_PATH_MAX];
 	struct wl_event_source *ipc_src;
 	struct syro_ipc_client *ipc_clients[SYRO_IPC_MAX_CLIENTS];
+	bool ipc_cam_cached;
+	double ipc_last_cam_x;
+	double ipc_last_cam_y;
+	double ipc_last_zoom;
+	uint32_t ipc_last_view_w;
+	uint32_t ipc_last_view_h;
+	bool ipc_last_overview;
+	struct syro_visual visual;
 	struct wl_event_source *sigint_src;
 	struct wl_event_source *sigterm_src;
 	struct wl_event_source *sighup_src;
@@ -244,5 +253,8 @@ void syro_ipc_finalize(struct syro_wm *wm);
 /** Execute a parsed IPC command and format its response into reply_buf. */
 bool syro_ipc_exec_cmd(struct syro_wm *wm, const struct syro_ipc_cmd *cmd,
                        char *reply_buf, size_t reply_size);
+
+/** Push current camera/zoom/viewport state to subscribed IPC clients. */
+void syro_ipc_notify_camera(struct syro_wm *wm);
 
 #endif
